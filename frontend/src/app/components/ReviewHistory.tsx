@@ -6,7 +6,7 @@ import { listRequirementReviewDecisions } from "../../services/requirements";
 import type { ListResponse } from "../../services/api";
 import type { ReviewDecisionEventDto, ReviewSubjectTypeDto } from "../../types/reviewDecision";
 import { getConfidenceDisplay } from "../../utils/confidence";
-import { getReviewDecisionLabel, getReviewHistoryPageCount, getReviewHistoryViewState, getReviewStatusKey } from "../../utils/reviewHistory";
+import { getReviewDecisionLabel, getReviewHistoryPageCount, getReviewHistoryViewState, getReviewStatusKey, getValidationStatusSnapshotLabel } from "../../utils/reviewHistory";
 import { useLanguage } from "../i18n/LanguageContext";
 
 const PAGE_SIZE = 20;
@@ -173,6 +173,14 @@ export function ReviewHistory({ projectId, subjectId, subjectType, refreshToken 
               const proposal = proposalRows(event.proposal_snapshot, tr);
               const previousKey = getReviewStatusKey(event.previous_status);
               const newKey = getReviewStatusKey(event.new_status);
+              const validationStatus = getValidationStatusSnapshotLabel(
+                event.validation_status_snapshot,
+                {
+                  current: historyLabels.validationCurrent,
+                  outdated: historyLabels.validationOutdated,
+                  notRun: historyLabels.validationNotRun,
+                },
+              );
               return (
                 <article key={event.id} className="rounded-md border p-3" style={{ borderColor: "var(--border)" }}>
                   <div className="flex items-start justify-between gap-3">
@@ -194,6 +202,8 @@ export function ReviewHistory({ projectId, subjectId, subjectType, refreshToken 
                     {event.reviewer_id && <p className="flex items-start gap-1.5"><UserRound size={11} className="mt-0.5 shrink-0" />{historyLabels.reviewerId}: <code className="break-all">{event.reviewer_id}</code></p>}
                     <p>{historyLabels.confidenceSnapshot}: {confidence.percentage === null ? "N/A" : `${confidence.percentage}% (${confidenceLevelLabel(confidence.level, tr)})`}</p>
                     {event.source_analysis_run_id && <p className="break-all">{historyLabels.sourceAnalysisRun}: <code>{event.source_analysis_run_id}</code></p>}
+                    {event.validation_analysis_run_id && <p className="break-all">{historyLabels.validationAnalysisRun}: <code>{event.validation_analysis_run_id}</code></p>}
+                    {validationStatus && <p>{historyLabels.validationStatusSnapshot}: {validationStatus}</p>}
                     {event.review_note && <p className="whitespace-pre-wrap">{historyLabels.reviewNote}: {event.review_note}</p>}
                   </div>
 

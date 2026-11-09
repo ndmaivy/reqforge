@@ -124,8 +124,9 @@ export interface RequirementValidationEvidenceDto {
   retrieval_score: number | string | null;
   validation_relation: ValidationEvidenceRelationDto | null;
   validation_rationale: string | null;
-  feedback_status: "NEW" | "ANALYZED" | "ARCHIVED";
-  feedback_content: string;
+  feedback_status: "NEW" | "ANALYZED" | "ARCHIVED" | null;
+  feedback_content: string | null;
+  snapshot_available: boolean;
 }
 
 export interface RequirementViewModel extends Requirement {

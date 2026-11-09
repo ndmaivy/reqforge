@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { toast, Toaster } from "sonner";
-import { LanguageProvider } from "./i18n/LanguageContext";
+import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
+import { RouteState } from "./components/RouteState";
+import { RouteContent } from "./components/RouteContent";
+import { needPath, projectPath, resolveWorkspacePath, safeReturnPath, workspaceRoutes } from "../utils/routing";
+import type { WorkspaceScreen } from "../utils/routing";
 import { Sidebar, GlobalSidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { ProjectsPage } from "./components/ProjectsPage";
-import { Dashboard } from "./components/Dashboard";
-import { FeedbackManagement } from "./components/FeedbackManagement";
-import { UserNeeds } from "./components/UserNeeds";
-import { Requirements } from "./components/Requirements";
-import { Analysis } from "./components/Analysis";
-import { Reports } from "./components/Reports";
+import { Dashboard, FeedbackManagement, UserNeeds, Requirements, Analysis, Reports, ProjectSettings, PublicFeedbackPage } from "./routePages";
 import { AuthPage } from "./components/AuthPage";
-import { PublicFeedbackPage } from "./components/PublicFeedbackPage";
-import { ProjectSettings } from "./components/ProjectSettings";
 import type {
   Project, Platform, FeedbackItem, FeedbackCategory, FeedbackSource,
   Requirement, RequirementIssue, RequirementStatus, RequirementType, Activity,
 } from "./data/mockData";
 import type { CreateProjectFormData } from "./components/ProjectsPage";
 import {
+  ApiError,
   clearAccessToken,
   getAccessToken,
   getErrorMessage,
@@ -342,12 +341,17 @@ function analysisRunActivity(run: AnalysisRunDto): Activity {
   };
 }
 
-function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
-  // Top-level view
-  const [view, setView] = useState<"projects" | "workspace">("projects");
-  const [activeProject, setActiveProject] = useState<Project | null>(null);
-  const [activeScreen, setActiveScreen] = useState<Screen>("dashboard");
-  const [destinationNeedId, setDestinationNeedId] = useState<string | null>(null);
+function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboard" }: {
+  user: AuthUser;
+  onLogout: () => void;
+  initialProject?: Project | null;
+  screen?: WorkspaceScreen;
+}) {
+  const routerNavigate = useNavigate();
+  const location = useLocation();
+  const { needId, requirementId } = useParams();
+  const [activeProject, setActiveProject] = useState<Project | null>(initialProject);
+  const activeScreen = screen;
 
   // Global data state
   const [projects, setProjects] = useState<Project[]>([]);
@@ -366,12 +370,16 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
   const [analysisRuns, setAnalysisRuns] = useState<AnalysisRunDto[]>([]);
   const [consistencyFindings, setConsistencyFindings] = useState<ConsistencyFindingDto[]>([]);
 
-  // Global modal flags (triggered from Dashboard quick actions)
-  const [showAddFeedback, setShowAddFeedback] = useState(false);
-  const [showImportFeedback, setShowImportFeedback] = useState(false);
-  const [showGenerateReqs, setShowGenerateReqs] = useState(false);
-  const [showPublicLinkFromDash, setShowPublicLinkFromDash] = useState(false);
-  const [showAnalyzeFeedback, setShowAnalyzeFeedback] = useState(false);
+  // Dashboard actions belong to their history entry, so sidebar navigation cannot reopen them.
+  const showAddFeedback = location.state?.action === "add-feedback";
+  const showImportFeedback = location.state?.action === "import-feedback";
+  const showGenerateReqs = location.state?.action === "generate-requirements";
+  const showPublicLinkFromDash = location.state?.action === "public-feedback-link";
+  const showAnalyzeFeedback = location.state?.action === "analyze-feedback";
+  const closeNavigationAction = () => routerNavigate(location.pathname, { replace: true, state: null });
+  const openNavigationAction = (screen: Screen, action: string) => {
+    if (activeProject) routerNavigate(projectPath(activeProject.id, screen), { state: { action } });
+  };
 
   const loadProjects = useCallback(async () => {
     setProjectsLoading(true);
@@ -581,8 +589,7 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
   };
 
   const openNeedFromTraceability = (needId: string) => {
-    setDestinationNeedId(needId);
-    setActiveScreen("user-needs");
+    if (activeProject) routerNavigate(needPath(activeProject.id, needId));
   };
 
   const replaceNeed = (need: UserNeedDto, evidenceCount = 0): UserNeedViewModel => {
@@ -791,29 +798,9 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
     setAllIssues((current) => current.map((item) => item.id === updated.id ? toUiRequirementIssue(updated, activeProject.id) : item));
   };
 
-  const openProject = async (project: Project) => {
-    const toastId = toast.loading("Loading project...");
-    try {
-      const detail = toUiProject(await getProject(project.id));
-      setProjects((prev) => prev.map((item) => (item.id === detail.id ? detail : item)));
-      setActiveProject(detail);
-      setActiveScreen("dashboard");
-      setView("workspace");
-      toast.dismiss(toastId);
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Unable to load project details."), { id: toastId });
-    }
-  };
+  const openProject = (project: Project) => routerNavigate(projectPath(project.id));
 
-  const backToProjects = () => {
-    setView("projects");
-    setActiveProject(null);
-    setShowAddFeedback(false);
-    setShowImportFeedback(false);
-    setShowGenerateReqs(false);
-    setShowPublicLinkFromDash(false);
-    setShowAnalyzeFeedback(false);
-  };
+  const backToProjects = () => routerNavigate("/dashboard");
 
   const createProject = async (data: CreateProjectFormData): Promise<Project> => {
     const splitList = (value: string): string[] =>
@@ -857,15 +844,15 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
   };
 
   const navigate = (screen: string) => {
-    setActiveScreen(screen as Screen);
-    // If navigating to feedback and showAddFeedback was triggered from dashboard, keep it
+    if (activeProject && ["dashboard", "feedback", "user-needs", "requirements", "analysis", "reports", "settings"].includes(screen)) {
+      routerNavigate(projectPath(activeProject.id, screen as Screen));
+    }
   };
 
-  if (view === "projects" || !activeProject) {
+  if (!activeProject) {
     return (
-      <LanguageProvider>
         <div className="flex h-screen overflow-hidden" style={{ fontFamily: "var(--font-sans)" }}>
-          <GlobalSidebar onGoToProjects={() => {}} user={user} />
+          <GlobalSidebar user={user} />
           <div className="flex flex-col flex-1 overflow-hidden">
             <TopBar user={user} onLogout={onLogout} />
             <ProjectsPage
@@ -879,20 +866,15 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
           </div>
           <Toaster position="bottom-right" richColors />
         </div>
-      </LanguageProvider>
     );
   }
 
   return (
-    <LanguageProvider>
     <div className="flex h-screen overflow-hidden" style={{ fontFamily: "var(--font-sans)" }}>
       <Sidebar
         project={proj}
         allProjects={projects}
-        onSwitchProject={openProject}
         activeScreen={activeScreen}
-        onNavigate={(s) => setActiveScreen(s)}
-        onBackToProjects={backToProjects}
         feedbackCount={projectFeedback.filter((f) => f.status === "New").length}
         needsCount={projectNeeds.filter((n) => n.status === "Candidate").length}
         openIssues={projectIssues.filter((i) => i.status === "Open").length}
@@ -903,12 +885,12 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
         <TopBar
           project={proj}
           activeScreen={activeScreen}
-          onBackToProjects={backToProjects}
           user={user}
           onLogout={onLogout}
         />
 
         <div className="flex flex-1 overflow-hidden" style={{ background: "var(--background)" }}>
+          <RouteContent routeKey={location.pathname}>
           {activeScreen === "dashboard" && (
             <Dashboard
               project={proj}
@@ -917,11 +899,11 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
               requirements={projectRequirements}
               activities={projectActivities}
               onNavigate={navigate}
-              onOpenAddFeedback={() => { setActiveScreen("feedback"); setShowAddFeedback(true); }}
-              onOpenImport={() => { setActiveScreen("feedback"); setShowImportFeedback(true); }}
-              onRunAnalysis={() => { setActiveScreen("feedback"); setShowAnalyzeFeedback(true); }}
-              onOpenGenerateReqs={() => { setActiveScreen("requirements"); setShowGenerateReqs(true); }}
-              onOpenPublicLink={() => { setActiveScreen("feedback"); setShowPublicLinkFromDash(true); }}
+              onOpenAddFeedback={() => openNavigationAction("feedback", "add-feedback")}
+              onOpenImport={() => openNavigationAction("feedback", "import-feedback")}
+              onRunAnalysis={() => openNavigationAction("feedback", "analyze-feedback")}
+              onOpenGenerateReqs={() => openNavigationAction("requirements", "generate-requirements")}
+              onOpenPublicLink={() => openNavigationAction("feedback", "public-feedback-link")}
               readOnly={proj.currentUserRole === "VIEWER" || proj.status === "Archived"}
             />
           )}
@@ -945,12 +927,12 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
               onNavigate={navigate}
               showAddModal={showAddFeedback}
               showImportModal={showImportFeedback}
-              onCloseAddModal={() => setShowAddFeedback(false)}
-              onCloseImportModal={() => setShowImportFeedback(false)}
+              onCloseAddModal={closeNavigationAction}
+              onCloseImportModal={closeNavigationAction}
               showPublicLinkModal={showPublicLinkFromDash}
-              onClosePublicLinkModal={() => setShowPublicLinkFromDash(false)}
+              onClosePublicLinkModal={closeNavigationAction}
               showAnalyzeModal={showAnalyzeFeedback}
-              onCloseAnalyzeModal={() => setShowAnalyzeFeedback(false)}
+              onCloseAnalyzeModal={closeNavigationAction}
             />
           )}
 
@@ -969,8 +951,8 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
               onMarkEvidenceReviewed={markNeedEvidenceRead}
               onDeleteNeed={deleteUserNeed}
               readOnly={proj.currentUserRole === "VIEWER" || proj.status === "Archived"}
-              destinationNeedId={destinationNeedId}
-              onDestinationHandled={() => setDestinationNeedId(null)}
+              routeNeedId={needId ?? null}
+              onSelectNeed={(id) => routerNavigate(id ? needPath(proj.id, id) : projectPath(proj.id, "user-needs"))}
               onSearchNeeds={searchNeeds}
             />
           )}
@@ -998,8 +980,10 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
               onTransitionRequirementIssue={transitionRequirementIssue}
               onValidateRequirement={validateRequirement}
               readOnly={proj.currentUserRole === "VIEWER" || proj.status === "Archived"}
+              routeRequirementId={requirementId ?? null}
+              onSelectRequirement={(id) => routerNavigate(id ? `${projectPath(proj.id, "requirements")}/${encodeURIComponent(id)}` : projectPath(proj.id, "requirements"))}
               showGenerateModal={showGenerateReqs}
-              onCloseGenerateModal={() => setShowGenerateReqs(false)}
+              onCloseGenerateModal={closeNavigationAction}
             />
           )}
 
@@ -1026,71 +1010,133 @@ function ReqForgeApp({ user, onLogout }: { user: AuthUser; onLogout: () => void 
               onLeave={leaveActiveProject}
             />
           )}
+          </RouteContent>
         </div>
       </div>
 
       <Toaster position="bottom-right" richColors />
     </div>
-    </LanguageProvider>
   );
 }
 
-export default function App() {
-  const publicToken = window.location.pathname.match(/^\/feedback\/([^/]+)\/?$/)?.[1];
-  if (publicToken) return <PublicFeedbackPage token={decodeURIComponent(publicToken)} />;
+function ProjectWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+  const { tr } = useLanguage();
+  const location = useLocation();
+  const route = resolveWorkspacePath(location.pathname);
+  const projectId = route?.projectId;
+  const [result, setResult] = useState<{ id: string; project?: Project; error?: string } | null>(null);
+  const [retry, setRetry] = useState(0);
 
-  return <AuthenticatedApp />;
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    setResult(null);
+    void getProject(projectId).then((project) => {
+      if (!cancelled) setResult({ id: projectId, project: toUiProject(project) });
+    }).catch((error) => {
+      if (!cancelled) setResult({ id: projectId, error: error instanceof ApiError && [403, 404, 422].includes(error.status ?? 0) ? tr.routing.unavailable : tr.routing.projectError });
+    });
+    return () => { cancelled = true; };
+  }, [projectId, retry, tr.routing.projectError, tr.routing.unavailable]);
+
+  if (!route || !projectId) return <RouteState />;
+  if (!result || result.id !== projectId) return <RouteState loading />;
+  if (!result.project) return <RouteState message={result.error} onRetry={() => setRetry((value) => value + 1)} />;
+  return <ReqForgeApp key={projectId} user={user} onLogout={onLogout} initialProject={result.project} screen={route.screen} />;
+}
+
+function PublicFeedbackRoute() {
+  const { token } = useParams();
+  return <RouteContent routeKey={`public:${token}`}><PublicFeedbackPage key={token} token={token!} /></RouteContent>;
+}
+
+export default function App() {
+  return <LanguageProvider><Routes>
+    <Route path="/feedback/:token" element={<PublicFeedbackRoute />} />
+    <Route path="*" element={<AuthenticatedApp />} />
+  </Routes></LanguageProvider>;
 }
 
 function AuthenticatedApp() {
+  const { tr } = useLanguage();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   const logout = useCallback(() => {
     clearAccessToken();
     setUser(null);
     setSessionLoading(false);
-  }, []);
+    navigate("/login", { replace: true, state: null });
+  }, [navigate]);
 
   useEffect(() => {
+    let cancelled = false;
+    const token = getAccessToken();
     const restoreSession = async () => {
-      if (!getAccessToken()) {
-        setSessionLoading(false);
-        return;
-      }
+      setSessionError(false);
+      if (!token) { setSessionLoading(false); return; }
+      setSessionLoading(true);
       try {
-        setUser(await getCurrentUser());
-      } catch {
-        clearAccessToken();
-        setUser(null);
+        const restored = await getCurrentUser();
+        if (!cancelled && getAccessToken() === token) setUser(restored);
+      } catch (error) {
+        if (!cancelled) {
+          if (error instanceof ApiError && error.status === 401) {
+            clearAccessToken();
+            setUser(null);
+          } else setSessionError(true);
+        }
       } finally {
-        setSessionLoading(false);
+        if (!cancelled) setSessionLoading(false);
       }
     };
-
     void restoreSession();
-    window.addEventListener(UNAUTHORIZED_EVENT, logout);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, logout);
-  }, [logout]);
+    return () => { cancelled = true; };
+  }, [restoreAttempt]);
 
+  useEffect(() => {
+    const expired = () => {
+      clearAccessToken();
+      setUser(null);
+      setSessionLoading(false);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, expired);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, expired);
+  }, []);
+
+  const returnTo = safeReturnPath(location.state?.from);
   const handleAuthenticated = (response: AuthResponse) => {
     setAccessToken(response.access_token);
     setUser(response.user);
     setSessionLoading(false);
+    navigate(returnTo, { replace: true });
   };
 
-  if (sessionLoading) {
-    return (
-      <main
-        className="min-h-screen flex items-center justify-center"
-        style={{ background: "var(--background)", fontFamily: "var(--font-sans)" }}
-      >
-        <div className="w-6 h-6 rounded-full border-2 border-blue-800 border-t-transparent animate-spin" />
-      </main>
-    );
+  if (sessionLoading) return <RouteState loading />;
+  if (sessionError) return <RouteState message={tr.routing.sessionError} onRetry={() => setRestoreAttempt((value) => value + 1)} backTo="/login" />;
+  const authPage = location.pathname === "/login" || location.pathname === "/register";
+  if (!user) {
+    if (!authPage) return <Navigate to="/login" replace state={{ from: safeReturnPath(location.pathname) }} />;
+    return <AuthPage key={location.pathname} mode={location.pathname === "/register" ? "register" : "login"} returnTo={returnTo} onAuthenticated={handleAuthenticated} />;
   }
+  if (authPage) return <Navigate to={returnTo} replace />;
 
-  if (!user) return <AuthPage onAuthenticated={handleAuthenticated} />;
+  return <Routes>
+    <Route path="/" element={<Navigate to="/dashboard" replace />} />
+    <Route path="/projects" element={<Navigate to="/dashboard" replace />} />
+    <Route path="/dashboard" element={<ReqForgeApp key="projects" user={user} onLogout={logout} />} />
+    <Route path="/projects/:projectId" element={<ProjectIndex />} />
+    {workspaceRoutes.map((route) => <Route key={route.path} path={route.path} element={<ProjectWorkspace user={user} onLogout={logout} />} />)}
+    <Route path="*" element={<RouteState />} />
+  </Routes>;
+}
 
-  return <ReqForgeApp user={user} onLogout={logout} />;
+function ProjectIndex() {
+  const { projectId } = useParams();
+  const target = projectPath(projectId!);
+  return resolveWorkspacePath(target) ? <Navigate to={target} replace /> : <RouteState />;
 }

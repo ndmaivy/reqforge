@@ -43,11 +43,21 @@ class ReviewDecisionEvent(Base):
             "(ai_confidence_snapshot >= 0 AND ai_confidence_snapshot <= 1)",
             name="ck_review_decision_confidence_range",
         ),
+        CheckConstraint(
+            "validation_status_snapshot IS NULL OR "
+            "validation_status_snapshot IN ('CURRENT', 'OUTDATED', 'NOT_RUN')",
+            name="ck_review_decision_validation_status",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+        ForeignKey(
+            "projects.id",
+            ondelete="RESTRICT",
+            name="fk_review_decision_events_project",
+        ),
+        nullable=False,
     )
     subject_type: Mapped[ReviewSubjectType] = mapped_column(
         Enum(ReviewSubjectType, name="review_subject_type"), nullable=False
@@ -58,15 +68,32 @@ class ReviewDecisionEvent(Base):
     )
     previous_status: Mapped[str] = mapped_column(String(50), nullable=False)
     new_status: Mapped[str] = mapped_column(String(50), nullable=False)
-    reviewer_id: Mapped[UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    reviewer_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="RESTRICT",
+            name="fk_review_decision_events_reviewer",
+        ),
+        nullable=True,
     )
     decided_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     source_analysis_run_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("analysis_runs.id", ondelete="SET NULL")
+        ForeignKey(
+            "analysis_runs.id",
+            ondelete="RESTRICT",
+            name="fk_review_decision_events_source_run",
+        )
     )
+    validation_analysis_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "analysis_runs.id",
+            ondelete="RESTRICT",
+            name="fk_review_decision_validation_run",
+        )
+    )
+    validation_status_snapshot: Mapped[str | None] = mapped_column(String(20))
     ai_confidence_snapshot: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     proposal_snapshot: Mapped[dict[str, Any]] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=False

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class AnalysisWorker:
-    """Poll durable analysis rows and recover stale jobs for one backend instance."""
+    """Poll analysis rows and recover abandoned leases across backend processes."""
 
     def __init__(
         self,
@@ -29,12 +29,17 @@ class AnalysisWorker:
         self.dispatcher = dispatcher
         self.poll_seconds = poll_seconds
         self.stale_seconds = stale_seconds
+        self.dispatcher.leases.lease_seconds = stale_seconds
+        self._recovery_task = None
         self._event = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def start(self) -> None:
+        if self._task is not None and not self._task.done():
+            return
         self._recover_stale()
+        self._recovery_task = asyncio.create_task(self._recovery_loop())
         self._loop = asyncio.get_running_loop()
         self._task = asyncio.create_task(self._run(), name="analysis-worker")
 
@@ -43,36 +48,21 @@ class AnalysisWorker:
             self._loop.call_soon_threadsafe(self._event.set)
 
     async def stop(self) -> None:
-        if self._task is None:
-            return
-        self._task.cancel()
-        try:
-            await self._task
-        except asyncio.CancelledError:
-            pass
+        tasks = [task for task in (self._task, self._recovery_task) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def _recover_stale(self) -> None:
-        cutoff = datetime.now(UTC) - timedelta(seconds=self.stale_seconds)
         try:
-            with self.session_factory() as session:
-                runs = list(
-                    session.scalars(
-                        select(AnalysisRun).where(
-                            AnalysisRun.status == AnalysisStatus.RUNNING,
-                            or_(
-                                AnalysisRun.heartbeat_at.is_(None),
-                                AnalysisRun.heartbeat_at < cutoff,
-                            ),
-                        )
-                    )
-                )
-                for run in runs:
-                    run.status = AnalysisStatus.PENDING
-                    run.next_attempt_at = datetime.now(UTC)
-                    run.error_code = "STALE_RUN_RECOVERED"
-                session.commit()
+            self.dispatcher.leases.recover()
         except SQLAlchemyError:
             logger.warning("analysis_stale_recovery_skipped_database_not_ready")
+
+    async def _recovery_loop(self) -> None:
+        while True:
+            await asyncio.sleep(min(self.stale_seconds / 3, 30))
+            await asyncio.to_thread(self._recover_stale)
 
     async def _run(self) -> None:
         while True:

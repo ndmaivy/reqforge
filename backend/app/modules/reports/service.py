@@ -40,6 +40,7 @@ from app.modules.reports.schemas import (
     UserNeedSummary,
     ValidationSummary,
 )
+from app.modules.requirements.service import RequirementService
 
 
 class BaselineNotFound(NotFoundError):
@@ -348,13 +349,10 @@ class ReportService:
         self, requirement: Requirement, latest_run: object | None
     ) -> ApprovedRequirement:
         run = latest_run
-        validation_outdated = True
-        latest_validation_run_id = None
-        if run is not None and run.completed_at is not None:
-            completed_at = self._as_utc(run.completed_at)
-            updated_at = self._as_utc(requirement.updated_at)
-            validation_outdated = completed_at < updated_at
-            latest_validation_run_id = run.id
+        validation_outdated = not RequirementService(self.session).validation_is_current(
+            requirement, run
+        )
+        latest_validation_run_id = run.id if run is not None else None
         feedback_ids = {
             feedback_id
             for link in requirement.need_links

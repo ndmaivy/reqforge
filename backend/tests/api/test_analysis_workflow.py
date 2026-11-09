@@ -5,6 +5,9 @@ from typing import Any
 from uuid import uuid4
 
 from app.ai.client import AIClient, StubAIClient
+from app.ai.schemas.feedback_analysis import FeedbackAnalysisOutput
+from app.ai.schemas.requirement_generation import RequirementGenerationOutput
+from app.ai.schemas.requirement_validation import RequirementValidationOutput
 from app.core.exceptions import AIProviderError
 
 
@@ -31,6 +34,88 @@ class BatchRecordingAIClient(StubAIClient):
         if self.fail_on_call == len(self.batch_sizes):
             raise AIProviderError("Simulated batch failure")
         return await super().analyze_feedback(context)
+
+
+class ConfidenceContractAI(StubAIClient):
+    def __init__(self) -> None:
+        self.match_need_id: str | None = None
+        self.requirement_confidence: float | None = 0.8123
+        self.validation_confidence: float | None = 0.4321
+
+    async def analyze_feedback(self, context: dict[str, Any]) -> FeedbackAnalysisOutput:
+        feedback = context["feedback"][0]
+        return FeedbackAnalysisOutput.model_validate(
+            {
+                "feedback_results": [
+                    {
+                        "feedback_id": feedback["id"],
+                        "category": "USABILITY",
+                        "is_noise": False,
+                        "similar_feedback_ids": [],
+                    }
+                ],
+                "candidate_needs": [
+                    {
+                        "title": "Clearer feedback workflow",
+                        "description": "Users need a clearer feedback workflow.",
+                        "source_feedback_ids": [feedback["id"]],
+                        "matched_existing_need_id": self.match_need_id,
+                        "confidence": 0.6123,
+                    }
+                ],
+            }
+        )
+
+    async def generate_requirements(self, context: dict[str, Any]) -> RequirementGenerationOutput:
+        need = context["needs"][0]
+        return RequirementGenerationOutput.model_validate(
+            {
+                "requirements": [
+                    {
+                        "title": "Clarify feedback flow",
+                        "description": (
+                            "The system shall guide users through feedback submission and "
+                            "confirmation."
+                        ),
+                        "type": "FUNCTIONAL",
+                        "source_need_ids": [need["id"]],
+                        "confidence": self.requirement_confidence,
+                    }
+                ]
+            }
+        )
+
+    async def validate_requirement(self, context: dict[str, Any]) -> RequirementValidationOutput:
+        evidence_ids = {
+            item["feedback_id"]
+            for key in ("grouping_evidence", "validation_evidence_candidates")
+            for item in context[key]
+        }
+        return RequirementValidationOutput.model_validate(
+            {
+                "intent_preservation": "GOOD",
+                "evidence_strength": "MEDIUM",
+                "review_priority": "MEDIUM",
+                "issues": [
+                    {
+                        "type": "MISSING_INFORMATION",
+                        "severity": "MEDIUM",
+                        "problematic_text": "guide users",
+                        "reason": "The expected guidance outcome is not fully specified.",
+                        "suggestion": "Clarify the expected outcome.",
+                        "confidence": self.validation_confidence,
+                    }
+                ],
+                "evidence_assessments": [
+                    {
+                        "feedback_id": feedback_id,
+                        "relation": "SUPPORTS",
+                        "rationale": "The feedback describes the same workflow need.",
+                    }
+                    for feedback_id in evidence_ids
+                ],
+            }
+        )
 
 
 def create_project(client, name: str) -> str:
@@ -81,6 +166,7 @@ def test_complete_human_in_the_loop_workflow(client):
     needs = client.get(f"/api/v1/projects/{project_id}/needs").json()["data"]
     assert len(needs) == 1
     need_id = needs[0]["id"]
+    assert needs[0]["confidence"] == "0.7000"
     detail = client.get(f"/api/v1/projects/{project_id}/needs/{need_id}").json()["data"]
     assert detail["supporting_feedback"][0]["id"] == feedback_id
     assert client.post(f"/api/v1/projects/{project_id}/needs/{need_id}/confirm").status_code == 200
@@ -97,6 +183,7 @@ def test_complete_human_in_the_loop_workflow(client):
     requirement_id = requirements[0]["id"]
     assert requirements[0]["status"] == "NEEDS_REVIEW"
     assert requirements[0]["generated_by"] == "AI"
+    assert requirements[0]["confidence"] == "0.7000"
 
     validation = client.post(
         f"/api/v1/projects/{project_id}/analysis/requirements/{requirement_id}/validate",
@@ -147,6 +234,85 @@ def test_complete_human_in_the_loop_workflow(client):
         ).status_code
         == 409
     )
+
+
+def test_confidence_values_and_null_persist_without_overwriting_matched_need(client):
+    project_id = create_project(client, "Confidence persistence")
+    feedback_id = create_feedback(client, project_id, "Users need a clearer feedback workflow")
+    ai_client = ConfidenceContractAI()
+    client.app.state.ai_client = ai_client
+    client.app.state.analysis_dispatcher.ai_client = ai_client
+
+    analysis = client.post(
+        f"/api/v1/projects/{project_id}/analysis/feedback",
+        json={"mode": "SELECTED", "feedback_ids": [feedback_id]},
+        headers=analysis_headers(),
+    )
+    first_run = wait_run(client, project_id, analysis.json()["data"]["analysis_run_id"])
+    assert first_run["status"] == "COMPLETED"
+    assert first_run["input_snapshot"]["prompt_version"] == "feedback_analysis_v3"
+    need = client.get(f"/api/v1/projects/{project_id}/needs").json()["data"][0]
+    need_id = need["id"]
+    assert need["confidence"] == "0.6123"
+    assert first_run["output_json"]["candidate_needs"][0]["confidence"] == 0.6123
+
+    # A later match may carry a different score, but must not replace the original need score.
+    second_feedback_id = create_feedback(
+        client, project_id, "Users need a clearer feedback workflow on mobile"
+    )
+    ai_client.match_need_id = need_id
+    analysis = client.post(
+        f"/api/v1/projects/{project_id}/analysis/feedback",
+        json={"mode": "SELECTED", "feedback_ids": [second_feedback_id]},
+        headers=analysis_headers(),
+    )
+    matched_run = wait_run(client, project_id, analysis.json()["data"]["analysis_run_id"])
+    assert matched_run["status"] == "COMPLETED"
+    need = client.get(f"/api/v1/projects/{project_id}/needs/{need_id}").json()["data"]
+    assert need["confidence"] == "0.6123"
+    assert len(need["supporting_feedback"]) == 2
+
+    assert client.post(f"/api/v1/projects/{project_id}/needs/{need_id}/confirm").status_code == 200
+    generation = client.post(
+        f"/api/v1/projects/{project_id}/analysis/requirements/generate",
+        json={"need_ids": [need_id]},
+        headers=analysis_headers(),
+    )
+    generation_run = wait_run(
+        client, project_id, generation.json()["data"]["analysis_run_id"]
+    )
+    assert generation_run["status"] == "COMPLETED"
+    assert generation_run["input_snapshot"]["prompt_version"] == "requirement_generation_v3"
+    requirement = client.get(f"/api/v1/projects/{project_id}/requirements").json()["data"][0]
+    requirement_id = requirement["id"]
+    assert requirement["confidence"] == "0.8123"
+    assert generation_run["output_json"]["requirements"][0]["confidence"] == 0.8123
+
+    validation = client.post(
+        f"/api/v1/projects/{project_id}/analysis/requirements/{requirement_id}/validate",
+        headers=analysis_headers(),
+    )
+    validation_run = wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
+    assert validation_run["status"] == "COMPLETED"
+    assert validation_run["input_snapshot"]["prompt_version"] == "requirement_validation_v6"
+    requirement = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}"
+    ).json()["data"]
+    assert requirement["issues"][0]["confidence"] == "0.4321"
+
+    # Explicit null remains null in the current issue record on a later validation run.
+    ai_client.validation_confidence = None
+    validation = client.post(
+        f"/api/v1/projects/{project_id}/analysis/requirements/{requirement_id}/validate",
+        headers=analysis_headers(),
+    )
+    validation_run = wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
+    assert validation_run["status"] == "COMPLETED"
+    requirement = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}"
+    ).json()["data"]
+    assert requirement["issues"][0]["confidence"] is None
+    assert requirement["issues"][0]["source_analysis_run_id"] == validation_run["id"]
 
 
 def test_project_boundary_and_state_validation(client):

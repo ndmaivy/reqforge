@@ -1,6 +1,9 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, Sparkles, AlertTriangle, CheckCircle, X, ChevronRight, Edit2, Loader, Info, ExternalLink, ChevronDown, Plus, Shield, FileText, BookOpen } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router";
+import { needPath, projectPath, requirementPath } from "../../utils/routing";
+import { RouteState } from "./RouteState";
 import type { ConfidenceLevel, RequirementStatus, RequirementType, RequirementSourceType, FeedbackItem } from "../data/mockData";
 import type { AnalysisRunDto } from "../../types/analysis";
 import type {
@@ -15,7 +18,7 @@ import type {
   RequirementViewModel,
 } from "../../types/requirement";
 import type { UserNeedViewModel } from "../../types/userNeed";
-import { getErrorMessage } from "../../services/api";
+import { ApiError, getErrorMessage } from "../../services/api";
 import { Modal, ConfirmDialog } from "./Modal";
 import { SimpleSelect } from "./SimpleSelect";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -112,7 +115,8 @@ function feedbackStatusLabel(
 ): string {
   if (status === "NEW") return tr.requirements.feedbackNewStatus;
   if (status === "ANALYZED") return tr.requirements.feedbackAnalyzedStatus;
-  return tr.requirements.feedbackArchivedStatus;
+  if (status === "ARCHIVED") return tr.requirements.feedbackArchivedStatus;
+  return "—";
 }
 
 interface ReqDetailProps {
@@ -209,8 +213,9 @@ function ReqDetail({
   const tc = typeCfg[req.type];
   const confidence = getConfidenceDisplay(req.confidenceScore);
   const sourceNeed = needs.find((n) => n.id === req.sourceNeedId);
-  const evidenceFeedbackIds = new Set(evidence?.feedback.map((item) => item.id) ?? []);
-  const supportingFb = feedback.filter((item) => evidenceFeedbackIds.has(item.id)).slice(0, 3);
+  const groupingValidationEvidence = req.validationEvidence.filter(
+    (item) => item.evidence_origin === "GROUPING_EVIDENCE",
+  );
   const openHighIssues = validationIssues.filter((issue) => issue.severity === "HIGH" && issue.status === "OPEN");
   const openIssueCount = validationIssues.filter((issue) => issue.status === "OPEN").length;
   const issueCount = validationIssues.length;
@@ -360,13 +365,13 @@ function ReqDetail({
         {/* Top bar: breadcrumb left, approve/reject right */}
         <div className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-1.5">
-            <button
-              onClick={onBack}
+            <Link
+              to={projectPath(projectId, "requirements")}
               className="transition-colors hover:opacity-70"
               style={{ fontSize: "13px", color: "#94A3B8" }}
             >
               {tr.nav.requirements}
-            </button>
+            </Link>
             <ChevronRight size={12} style={{ color: "#CBD5E1" }} />
             <span style={{ fontSize: "13px", color: "#64748B", fontWeight: 500 }}>
               {tr.requirements.detailBreadcrumb}
@@ -560,7 +565,7 @@ function ReqDetail({
                     ) : (
                       <Sparkles size={12} />
                     )}
-                    {validationStatus === "running" ? tr.requirements.validatingStatus : tr.requirements.runValidation}
+                    {validationStatus === "running" ? tr.requirements.validatingStatus : req.validationOutdated && req.latestValidationRunId ? tr.requirements.rerunValidation : tr.requirements.runValidation}
                   </button>
                 </>
               )}
@@ -590,6 +595,9 @@ function ReqDetail({
               ) : (
                 <>
                   {/* ── Outdated warning banner (shown at top) ── */}
+                  {validationStatus === "outdated" && req.status === "Approved" && (
+                    <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{tr.requirements.historicalValidationUnverified}</p>
+                  )}
                   {validationStatus === "outdated" && req.status !== "Approved" && (
                     <div
                       className="rounded-lg p-4"
@@ -656,7 +664,7 @@ function ReqDetail({
                         </p>
                         <div className="flex items-center justify-between">
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#1E3A8A" }}>
-                            {validationStatus === "error" ? tr.requirements.validationFailed : tr.requirements.validationComplete}
+                            {validationStatus === "error" ? tr.requirements.validationFailed : validationStatus === "outdated" ? tr.requirements.validationOutdated : tr.requirements.validationComplete}
                           </p>
                         </div>
                         <p style={{ fontSize: "12px", color: "#1E3A8A", marginTop: "4px" }}>
@@ -680,23 +688,19 @@ function ReqDetail({
                             <div>
                               <div className="px-3 py-2 rounded-md mb-2" style={{ background: "#EFF6FF" }}>
                                 <span style={{ fontSize: "11.5px", fontFamily: "var(--font-mono)", fontWeight: 600, color: "#1E3A8A" }}>{sourceNeed.id}</span>
-                                <span style={{ fontSize: "12px", color: "#1E3A8A" }}> — {sourceNeed.title}</span>
-                              </div>
-                              <p style={{ fontSize: "11.5px", color: "#64748B", marginBottom: "5px" }}>{tr.requirements.supportingFeedback}</p>
-                              <div className="space-y-1">
-                                {supportingFb.map((fb) => (
-                                  <div key={fb.id} className="flex items-center gap-2">
-                                    <span className="flex items-center gap-1 px-2 py-0.5 rounded cursor-pointer hover:opacity-80" style={{ background: "#EFF6FF", fontSize: "11px", fontFamily: "var(--font-mono)", color: "#1E3A8A", fontWeight: 500 }}>
-                                      {fb.id} <ExternalLink size={8} />
-                                    </span>
-                                    <span style={{ fontSize: "11.5px", color: "#64748B" }} className="line-clamp-1">"{fb.text}"</span>
-                                  </div>
-                                ))}
+                                <Link to={needPath(projectId, sourceNeed.id)} style={{ fontSize: "12px", color: "#1E3A8A" }}> — {sourceNeed.title}</Link>
                               </div>
                             </div>
                           ) : (
                             <p style={{ fontSize: "12.5px", color: "#94A3B8" }}>{tr.requirements.noLinkedNeed}</p>
                           )}
+                          <p className="mt-2 text-xs text-slate-500">{tr.requirements.supportingFeedback} · {tr.requirements.validationEvidenceSnapshot}</p>
+                          <div className="mt-2 space-y-2">
+                            {groupingValidationEvidence.map((item, index) => <div key={`${item.feedback_id}-${index}`} className="rounded-md border bg-white p-2 text-xs text-slate-700">
+                              <p>{item.feedback_content ?? tr.requirements.validationEvidenceUnavailable}</p>
+                              <p className="mt-1 text-[10.5px] text-slate-500">{tr.requirements.validationEvidenceStatus}: {feedbackStatusLabel(item.feedback_status, tr)}</p>
+                            </div>)}
+                          </div>
                         </div>
                       ) : (
                         <div className="rounded-lg p-4" style={{ background: "#F8FAFC", border: "1px solid var(--border)" }}>
@@ -755,9 +759,10 @@ function ReqDetail({
                                       {tr.requirements.retrievalRank}: {item.retrieval_rank ?? "—"} · {tr.requirements.retrievalScore}: {formatRetrievalScore(item.retrieval_score)}
                                     </span>
                                   </div>
-                                  <p style={{ fontSize: "12.5px", color: "#1E293B", lineHeight: 1.55 }}>{item.feedback_content}</p>
+                                  <p className="mb-1 text-[10.5px] text-slate-500">{tr.requirements.validationEvidenceSnapshot}</p>
+                                  <p style={{ fontSize: "12.5px", color: "#1E293B", lineHeight: 1.55 }}>{item.feedback_content ?? tr.requirements.validationEvidenceUnavailable}</p>
                                   <div className="mt-2 flex items-center gap-2 flex-wrap" style={{ fontSize: "10.5px", color: "#64748B" }}>
-                                    <span>{tr.requirements.feedbackStatus}: {feedbackStatusLabel(item.feedback_status, tr)}</span>
+                                    <span>{tr.requirements.validationEvidenceStatus}: {feedbackStatusLabel(item.feedback_status, tr)}</span>
                                     <span style={{ color: "#CBD5E1" }}>•</span>
                                     <span>{tr.requirements.validationEvidenceHint}</span>
                                   </div>
@@ -1227,6 +1232,8 @@ function ReqDetail({
 
 interface RequirementsProps {
   projectId: string;
+  routeRequirementId: string | null;
+  onSelectRequirement: (id: string | null) => void;
   requirements: RequirementViewModel[];
   needs: UserNeedViewModel[];
   feedback: FeedbackItem[];
@@ -1267,6 +1274,8 @@ interface RequirementsProps {
 
 export function Requirements({
   projectId,
+  routeRequirementId,
+  onSelectRequirement,
   requirements,
   needs,
   feedback,
@@ -1297,6 +1306,21 @@ export function Requirements({
   const [sourceFilter, setSourceFilter] = useState("All Sources");
   const [confFilter, setConfFilter] = useState<string>(tr.requirements.allConfidence);
   const [selected, setSelected] = useState<RequirementViewModel | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRequestId = useRef(0);
+  const routeIdRef = useRef(routeRequirementId);
+  routeIdRef.current = routeRequirementId;
+
+  useEffect(() => {
+    detailRequestId.current += 1;
+    setSelected(null);
+    setDetailError(null);
+    setValidationIssues([]);
+    setRequirementEvidence(null);
+    setIssuesError(null);
+    if (routeRequirementId) void loadDetail(routeRequirementId);
+    return () => { detailRequestId.current += 1; };
+  }, [routeRequirementId]);
   const [localShowGen, setLocalShowGen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [genSelected, setGenSelected] = useState<Set<string>>(new Set());
@@ -1309,6 +1333,7 @@ export function Requirements({
   const [issuesLoading, setIssuesLoading] = useState(false);
   const [issuesError, setIssuesError] = useState<string | null>(null);
   const generationControllerRef = useRef<AbortController | null>(null);
+  const quickValidationControllerRef = useRef<AbortController | null>(null);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
 
@@ -1353,7 +1378,10 @@ export function Requirements({
       return next.size === current.size ? current : next;
     });
   }, [confirmedNeeds]);
-  useEffect(() => () => generationControllerRef.current?.abort(), []);
+  useEffect(() => () => {
+    generationControllerRef.current?.abort();
+    quickValidationControllerRef.current?.abort();
+  }, []);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -1406,25 +1434,27 @@ export function Requirements({
     }
   };
 
-  const openRequirement = async (requirementId: string) => {
-    if (detailLoadingId) return;
+  const openRequirement = (requirementId: string) => onSelectRequirement(requirementId);
+
+  const loadDetail = async (requirementId: string) => {
+    const requestId = ++detailRequestId.current;
     setDetailLoadingId(requirementId);
-    const toastId = toast.loading(tr.requirements.detailsLoading);
+    setDetailError(null);
     try {
       const [detail, evidence] = await Promise.all([
         onLoadRequirementDetail(requirementId),
         onLoadRequirementEvidence(requirementId),
       ]);
+      if (detailRequestId.current !== requestId) return;
       setSelected(detail);
       setRequirementEvidence(evidence);
       setValidationIssues([]);
       setIssuesError(null);
       void refreshIssues(requirementId);
-      toast.dismiss(toastId);
     } catch (error) {
-      toast.error(getErrorMessage(error, tr.requirements.detailsError), { id: toastId });
+      if (detailRequestId.current === requestId) setDetailError(error instanceof ApiError && [403, 404, 422].includes(error.status ?? 0) ? tr.routing.unavailable : tr.routing.detailError);
     } finally {
-      setDetailLoadingId(null);
+      if (detailRequestId.current === requestId) setDetailLoadingId(null);
     }
   };
 
@@ -1432,11 +1462,12 @@ export function Requirements({
     setIssuesLoading(true);
     setIssuesError(null);
     try {
-      setValidationIssues(await onLoadRequirementIssues(requirementId));
+      const issues = await onLoadRequirementIssues(requirementId);
+      if (routeIdRef.current === requirementId) setValidationIssues(issues);
     } catch (error) {
-      setIssuesError(getErrorMessage(error, tr.requirements.validationIssuesError));
+      if (routeIdRef.current === requirementId) setIssuesError(getErrorMessage(error, tr.requirements.validationIssuesError));
     } finally {
-      setIssuesLoading(false);
+      if (routeIdRef.current === requirementId) setIssuesLoading(false);
     }
   };
 
@@ -1451,16 +1482,23 @@ export function Requirements({
 
   const quickValidate = async (requirementId: string): Promise<void> => {
     if (busyRequirementId || readOnly) return;
+    const controller = new AbortController();
+    quickValidationControllerRef.current = controller;
+    const startingRouteId = routeIdRef.current;
     setBusyRequirementId(requirementId);
     try {
-      const result = await onValidateRequirement(requirementId);
+      const result = await onValidateRequirement(requirementId, controller.signal);
+      const evidence = await onLoadRequirementEvidence(requirementId);
+      if (controller.signal.aborted || routeIdRef.current !== startingRouteId) return;
       setSelected(result.requirement);
       setValidationIssues(result.issues);
-      setRequirementEvidence(await onLoadRequirementEvidence(requirementId));
+      setRequirementEvidence(evidence);
+      onSelectRequirement(requirementId);
       toast.success(tr.requirements.validationComplete);
     } catch (error) {
-      toast.error(getErrorMessage(error, tr.requirements.validationIssuesError));
+      if (!controller.signal.aborted) toast.error(getErrorMessage(error, tr.requirements.validationIssuesError));
     } finally {
+      quickValidationControllerRef.current = null;
       setBusyRequirementId(null);
     }
   };
@@ -1516,6 +1554,7 @@ export function Requirements({
     try {
       const updated = await onArchiveRequirement(requirementId);
       setSelected(updated);
+      onSelectRequirement(requirementId);
       return true;
     } catch (error) {
       toast.error(getErrorMessage(error, "Unable to archive requirement."));
@@ -1562,9 +1601,13 @@ export function Requirements({
     }
   };
 
-  if (selected) {
+  if (routeRequirementId && detailError) return <RouteState message={detailError} onRetry={() => void loadDetail(routeRequirementId)} backTo={projectPath(projectId, "requirements")} />;
+  if (routeRequirementId && selected?.id !== routeRequirementId) return <RouteState loading />;
+
+  if (selected && selected.id === routeRequirementId) {
     return (
             <ReqDetail
+        key={selected.id}
         projectId={projectId}
         req={selected}
         needs={needs}
@@ -1574,7 +1617,7 @@ export function Requirements({
         issuesLoading={issuesLoading}
         issuesError={issuesError}
         actionBusy={busyRequirementId === selected.id}
-        onBack={() => { setSelected(null); setValidationIssues([]); setRequirementEvidence(null); setIssuesError(null); }}
+        onBack={() => onSelectRequirement(null)}
         onUpdate={updateSelected}
         onApprove={(payload) => approve(selected.id, payload)}
         onReject={() => reject(selected.id)}
@@ -1680,7 +1723,7 @@ export function Requirements({
                   >
                     <td className="px-4 py-3.5"><span style={{ fontSize: "11.5px", fontFamily: "var(--font-mono)", fontWeight: 600, color: "#64748B" }}>{req.id}</span></td>
                     <td className="px-4 py-3.5 max-w-xs">
-                      <p style={{ fontSize: "13px", fontWeight: 500, color: "var(--foreground)", marginBottom: "2px" }}>{req.title}</p>
+                      <p style={{ fontSize: "13px", fontWeight: 500, color: "var(--foreground)", marginBottom: "2px" }}><Link to={requirementPath(projectId, req.id)} onClick={(event) => event.stopPropagation()}>{req.title}</Link></p>
                       <p style={{ fontSize: "11.5px", color: "#94A3B8" }} className="line-clamp-1">{req.description}</p>
                     </td>
                     <td className="px-4 py-3.5"><span className="px-2 py-0.5 rounded-md" style={{ background: tc.bg, color: tc.text, fontSize: "11px", fontWeight: 500 }}>{requirementTypeLabel(req.type, tr)}</span></td>

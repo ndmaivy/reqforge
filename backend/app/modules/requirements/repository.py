@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import (
     AnalysisRun,
-    Feedback,
     FeedbackNeedLink,
     NeedRequirementLink,
     Requirement,
     RequirementIssue,
+    ReviewDecisionEvent,
     UserNeed,
     ValidationEvidenceLink,
 )
@@ -21,6 +21,8 @@ from app.db.models.enums import (
     IssueStatus,
     RequirementStatus,
     RequirementType,
+    ReviewDecision,
+    ReviewSubjectType,
 )
 
 
@@ -32,8 +34,13 @@ class RequirementRepository:
         self.session.add(requirement)
         return requirement
 
-    def get(self, requirement_id: UUID, with_traceability: bool = False) -> Requirement | None:
+    def get(
+        self, requirement_id: UUID, with_traceability: bool = False, for_update: bool = False
+    ) -> Requirement | None:
         statement = select(Requirement).where(Requirement.id == requirement_id)
+        if for_update:
+            # Refresh a previously loaded object after waiting for a concurrent writer.
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         if with_traceability:
             statement = statement.options(
                 selectinload(Requirement.need_links)
@@ -100,7 +107,7 @@ class RequirementRepository:
                 AnalysisRun.analysis_type == AnalysisType.REQUIREMENT_VALIDATION,
                 AnalysisRun.status == AnalysisStatus.COMPLETED,
             )
-            .order_by(AnalysisRun.completed_at.desc())
+            .order_by(AnalysisRun.completed_at.desc(), AnalysisRun.id.desc())
         )
         for run in self.session.scalars(statement):
             snapshot = run.input_snapshot or {}
@@ -108,20 +115,31 @@ class RequirementRepository:
                 return run
         return None
 
-    def latest_validation_evidence(
-        self, project_id: UUID, requirement_id: UUID
-    ) -> list[tuple[ValidationEvidenceLink, Feedback]]:
-        """Return evidence from the latest completed validation run only.
+    def latest_reopened_at(self, requirement: Requirement):
+        return self.session.scalar(
+            select(func.max(ReviewDecisionEvent.decided_at)).where(
+                ReviewDecisionEvent.project_id == requirement.project_id,
+                ReviewDecisionEvent.subject_type == ReviewSubjectType.REQUIREMENT,
+                ReviewDecisionEvent.subject_id == requirement.id,
+                ReviewDecisionEvent.decision == ReviewDecision.REOPENED,
+            )
+        )
 
-        The run lookup deliberately reuses ``latest_validation_run`` so detail
-        responses cannot accidentally mix links from older validation runs.
-        """
-        run = self.latest_validation_run(project_id, requirement_id)
+    def lock_validation_publication(self, requirement_id: UUID) -> UUID | None:
+        # Serialize publishing issues/run completion with Edit/Approve, without
+        # holding a row lock during the provider call or replacing evaluated input.
+        return self.session.scalar(
+            select(Requirement.id).where(Requirement.id == requirement_id).with_for_update()
+        )
+
+    def validation_evidence_for_run(
+        self, requirement_id: UUID, run: AnalysisRun | None
+    ) -> list[ValidationEvidenceLink]:
+        """Use the exact run selected for currency, without a second latest-run lookup."""
         if run is None:
             return []
         statement = (
-            select(ValidationEvidenceLink, Feedback)
-            .join(Feedback, Feedback.id == ValidationEvidenceLink.feedback_id)
+            select(ValidationEvidenceLink)
             .where(
                 ValidationEvidenceLink.analysis_run_id == run.id,
                 ValidationEvidenceLink.requirement_id == requirement_id,
@@ -132,4 +150,4 @@ class RequirementRepository:
                 ValidationEvidenceLink.feedback_id,
             )
         )
-        return list(self.session.execute(statement).all())
+        return list(self.session.scalars(statement))

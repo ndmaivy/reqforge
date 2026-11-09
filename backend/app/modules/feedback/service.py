@@ -84,6 +84,7 @@ class FeedbackService:
         self, project_id: UUID, feedback_id: UUID, payload: FeedbackUpdate, user_id: UUID
     ) -> Feedback:
         feedback = self.get(project_id, feedback_id, user_id, ProjectRole.EDITOR)
+        self.session.refresh(feedback, with_for_update=True)
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition("Only new feedback can be edited")
         for field, value in payload.model_dump(exclude_unset=True).items():
@@ -176,6 +177,7 @@ class FeedbackService:
 
     def archive(self, project_id: UUID, feedback_id: UUID, user_id: UUID) -> Feedback:
         feedback = self.get(project_id, feedback_id, user_id, ProjectRole.EDITOR)
+        self.session.refresh(feedback, with_for_update=True)
         if feedback.status is FeedbackStatus.ARCHIVED:
             raise InvalidStateTransition("Feedback is already archived")
         feedback.status = FeedbackStatus.ARCHIVED
@@ -187,17 +189,23 @@ class FeedbackService:
 
     def delete(self, project_id: UUID, feedback_id: UUID, user_id: UUID) -> None:
         feedback = self.get(project_id, feedback_id, user_id, ProjectRole.EDITOR)
+        self.session.refresh(feedback, with_for_update=True)
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition(
                 "Feedback that has been analyzed or archived cannot be deleted; archive it instead"
             )
-        if self.session.scalar(
-            select(FeedbackNeedLink).where(FeedbackNeedLink.feedback_id == feedback_id).limit(1)
-        ) is not None or self.session.scalar(
-            select(ValidationEvidenceLink)
-            .where(ValidationEvidenceLink.feedback_id == feedback_id)
-            .limit(1)
-        ) is not None:
+        if (
+            self.session.scalar(
+                select(FeedbackNeedLink).where(FeedbackNeedLink.feedback_id == feedback_id).limit(1)
+            )
+            is not None
+            or self.session.scalar(
+                select(ValidationEvidenceLink)
+                .where(ValidationEvidenceLink.feedback_id == feedback_id)
+                .limit(1)
+            )
+            is not None
+        ):
             raise InvalidStateTransition(
                 "Feedback used as evidence cannot be deleted; archive it instead"
             )

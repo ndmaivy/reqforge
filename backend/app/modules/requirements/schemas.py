@@ -159,8 +159,9 @@ class RequirementValidationEvidenceResponse(BaseModel):
     retrieval_score: Decimal | None
     validation_relation: ValidationEvidenceRelation | None
     validation_rationale: str | None
-    feedback_status: FeedbackStatus
-    feedback_content: str
+    feedback_status: FeedbackStatus | None
+    feedback_content: str | None
+    snapshot_available: bool = False
 
 
 class RequirementDetailResponse(RequirementResponse):

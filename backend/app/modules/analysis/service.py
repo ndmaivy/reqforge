@@ -31,6 +31,12 @@ from app.db.models.enums import (
     RequirementStatus,
     UserNeedStatus,
 )
+from app.modules.analysis.input_guards import (
+    ensure_no_requirements,
+    lock_enqueue,
+    lock_inputs,
+    reserved_ids,
+)
 from app.modules.analysis.repository import AnalysisRunRepository
 from app.modules.analysis.schemas import (
     FeedbackAnalysisMode,
@@ -44,6 +50,7 @@ from app.modules.requirements.service import RequirementService
 
 class AnalysisService:
     MAX_FEEDBACK_PER_ANALYSIS = 10
+
     def __init__(self, session: Session, ai_client: AIClient) -> None:
         self.session = session
         self.ai_client = ai_client
@@ -77,6 +84,7 @@ class AnalysisService:
         max_attempts: int,
     ):
         self.projects.get(project_id, user_id, ProjectRole.EDITOR)
+        lock_enqueue(self.session, project_id)
         batch_size = min(batch_size, self.MAX_FEEDBACK_PER_ANALYSIS)
         request_data = payload.model_dump(mode="json")
         existing = self._existing_or_none(
@@ -88,6 +96,9 @@ class AnalysisService:
         )
         if existing is not None:
             return existing, True
+        busy = reserved_ids(
+            self.session, project_id, AnalysisType.FEEDBACK_ANALYSIS, "feedback_ids"
+        )
         if payload.mode is FeedbackAnalysisMode.NEW_ONLY:
             feedback_ids = list(
                 self.session.scalars(
@@ -95,6 +106,7 @@ class AnalysisService:
                     .where(
                         Feedback.project_id == project_id,
                         Feedback.status == FeedbackStatus.NEW,
+                        Feedback.id.not_in([UUID(item) for item in busy]),
                     )
                     .order_by(Feedback.created_at, Feedback.id)
                     .limit(self.MAX_FEEDBACK_PER_ANALYSIS)
@@ -107,15 +119,21 @@ class AnalysisService:
                     "A single analysis can include at most "
                     f"{self.MAX_FEEDBACK_PER_ANALYSIS} feedback records"
                 )
-            items = list(
-                self.session.scalars(select(Feedback).where(Feedback.id.in_(feedback_ids)))
-            )
+            if busy.intersection(str(item) for item in feedback_ids):
+                raise InvalidStateTransition(
+                    "Selected feedback is already reserved by an active analysis"
+                )
+            items = lock_inputs(self.session, Feedback, feedback_ids)
             if len(items) != len(feedback_ids):
                 raise FeedbackNotFound("One or more feedback records were not found")
             if any(item.project_id != project_id for item in items):
                 raise CrossProjectReferenceError(
                     "All selected feedback must belong to the requested project"
                 )
+            if any(item.status is not FeedbackStatus.NEW for item in items):
+                raise InvalidStateTransition("Only new feedback can be analyzed")
+        if payload.mode is FeedbackAnalysisMode.NEW_ONLY:
+            items = lock_inputs(self.session, Feedback, feedback_ids)
             if any(item.status is not FeedbackStatus.NEW for item in items):
                 raise InvalidStateTransition("Only new feedback can be analyzed")
         if not feedback_ids:
@@ -150,6 +168,7 @@ class AnalysisService:
         max_attempts: int,
     ):
         self.projects.get(project_id, user_id, ProjectRole.EDITOR)
+        lock_enqueue(self.session, project_id)
         request_data = payload.model_dump(mode="json")
         existing = self._existing_or_none(
             project_id,
@@ -161,7 +180,14 @@ class AnalysisService:
         if existing is not None:
             return existing, True
         need_ids = list(dict.fromkeys(payload.need_ids))
-        needs = list(self.session.scalars(select(UserNeed).where(UserNeed.id.in_(need_ids))))
+        busy = reserved_ids(
+            self.session, project_id, AnalysisType.REQUIREMENT_GENERATION, "need_ids"
+        )
+        if busy.intersection(str(item) for item in need_ids):
+            raise InvalidStateTransition(
+                "Selected needs are already reserved by an active generation"
+            )
+        needs = lock_inputs(self.session, UserNeed, need_ids)
         if len(needs) != len(need_ids):
             raise NeedNotFound("One or more user needs were not found")
         if any(need.project_id != project_id for need in needs):
@@ -170,6 +196,7 @@ class AnalysisService:
             )
         if any(need.status is not UserNeedStatus.CONFIRMED for need in needs):
             raise InvalidStateTransition("Only confirmed user needs can generate requirements")
+        ensure_no_requirements(self.session, need_ids)
         run = self.repository.create(
             project_id,
             AnalysisType.REQUIREMENT_GENERATION,

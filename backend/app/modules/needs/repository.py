@@ -17,8 +17,12 @@ class UserNeedRepository:
         self.session.add(need)
         return need
 
-    def get(self, need_id: UUID, with_evidence: bool = False) -> UserNeed | None:
+    def get(
+        self, need_id: UUID, with_evidence: bool = False, for_update: bool = False
+    ) -> UserNeed | None:
         statement = select(UserNeed).where(UserNeed.id == need_id)
+        if for_update:
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         if with_evidence:
             statement = statement.options(
                 selectinload(UserNeed.feedback_links).selectinload(FeedbackNeedLink.feedback)

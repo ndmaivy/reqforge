@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ai.schemas.confidence import ConfidenceScore
 from app.db.models.enums import RequirementType
 
 
@@ -14,7 +15,7 @@ class CandidateRequirement(BaseModel):
     description: str = Field(min_length=1)
     type: RequirementType
     source_need_ids: list[UUID] = Field(min_length=1)
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence: ConfidenceScore | None
 
 
 class RequirementGenerationOutput(BaseModel):

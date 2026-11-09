@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.ai.client import AIClient
 from app.ai.schemas.requirement_validation import ValidationIssue
-from app.core.exceptions import AIOutputValidationError, CrossProjectReferenceError
+from app.core.exceptions import (
+    AIOutputValidationError,
+    CrossProjectReferenceError,
+    InvalidStateTransition,
+)
 from app.db.models import (
     AnalysisRun,
     ConsistencyFinding,
@@ -39,93 +45,134 @@ from app.db.models.enums import (
     UserNeedStatus,
     ValidationEvidenceOrigin,
 )
+from app.modules.analysis.input_guards import active_project, ensure_no_requirements, lock_inputs
+from app.modules.analysis.leases import AnalysisLeases, LeaseLost, stage_run_data
 from app.modules.analysis.validation_evidence import (
     RETRIEVAL_ALGORITHM_VERSION,
     RETRIEVAL_METHOD,
     retrieve_validation_evidence,
 )
 from app.modules.needs.service import UserNeedService
+from app.modules.requirements.repository import RequirementRepository
 from app.modules.requirements.service import RequirementService
+from app.modules.requirements.validation_snapshot import FINGERPRINT_VERSION, content_fingerprint
 
 logger = logging.getLogger(__name__)
 
 
 class AnalysisDispatcher:
-    """Execute durable PostgreSQL-backed analysis jobs for the single-instance worker."""
+    """Execute analysis with atomic claims, renewable leases, and fenced publication."""
 
     def __init__(self, session_factory: sessionmaker[Session], ai_client: AIClient) -> None:
         self.session_factory = session_factory
         self.ai_client = ai_client
+        self.leases = AnalysisLeases(session_factory)
+
+    async def _heartbeat(self, run_id, token, owner, lost):
+        while True:
+            await asyncio.sleep(min(self.leases.lease_seconds / 3, 30))
+            try:
+                renewed = await asyncio.to_thread(self.leases.renew, run_id, token)
+            except SQLAlchemyError:
+                logger.warning("analysis_heartbeat_failed run_id=%s", run_id)
+                continue
+            if not renewed:
+                lost.set()
+                owner.cancel()
+                return
 
     async def dispatch(self, run_id: UUID) -> None:
+        token = await asyncio.to_thread(self.leases.claim, run_id)
+        if token is None:
+            return
         started = time.perf_counter()
-        with self.session_factory() as session:
-            run = session.get(AnalysisRun, run_id)
-            if run is None or run.status is not AnalysisStatus.PENDING:
-                return
-            now = datetime.now(UTC)
-            next_attempt = run.next_attempt_at
-            if next_attempt is not None and next_attempt.tzinfo is None:
-                next_attempt = next_attempt.replace(tzinfo=UTC)
-            if next_attempt is not None and next_attempt > now:
-                return
-            run.status = AnalysisStatus.RUNNING
-            run.attempt_count += 1
-            run.started_at = now
-            run.heartbeat_at = now
-            run.error_code = None
-            run.error_message = None
-            session.commit()
-            try:
-                if run.analysis_type is AnalysisType.FEEDBACK_ANALYSIS:
-                    await self._analyze_feedback(session, run)
-                elif run.analysis_type is AnalysisType.REQUIREMENT_GENERATION:
-                    await self._generate_requirements(session, run)
-                elif run.analysis_type is AnalysisType.REQUIREMENT_VALIDATION:
-                    await self._validate_requirement(session, run)
-                elif run.analysis_type is AnalysisType.CONSISTENCY_CHECK:
-                    await self._check_consistency(session, run)
-                else:
-                    raise ValueError(f"Unsupported analysis type: {run.analysis_type}")
-                run.status = AnalysisStatus.COMPLETED
-                run.completed_at = datetime.now(UTC)
-                run.heartbeat_at = run.completed_at
-                session.commit()
-                logger.info(
-                    "analysis_completed analysis_run_id=%s operation=%s model=%s "
-                    "duration_ms=%.2f status=COMPLETED",
-                    run.id,
-                    run.analysis_type,
-                    run.model,
-                    (time.perf_counter() - started) * 1000,
-                )
-            except Exception as exc:
-                session.rollback()
-                failed_run = session.get(AnalysisRun, run_id)
-                if failed_run is not None:
-                    terminal = failed_run.attempt_count >= failed_run.max_attempts
-                    failed_run.status = (
-                        AnalysisStatus.FAILED if terminal else AnalysisStatus.PENDING
-                    )
-                    failed_run.error_code = type(exc).__name__.upper()
-                    failed_run.error_message = f"{type(exc).__name__}: {exc}"[:4000]
-                    if terminal:
-                        failed_run.completed_at = datetime.now(UTC)
+        lost = asyncio.Event()
+        owner = asyncio.current_task()
+        heartbeat = asyncio.create_task(self._heartbeat(run_id, token, owner, lost))
+        try:
+            with self.session_factory() as session:
+                run = session.get(AnalysisRun, run_id)
+                if (
+                    run is None
+                    or run.status is not AnalysisStatus.RUNNING
+                    or run.attempt_count != token
+                ):
+                    return
+                try:
+                    if run.analysis_type is AnalysisType.FEEDBACK_ANALYSIS:
+                        await self._analyze_feedback(session, run)
+                    elif run.analysis_type is AnalysisType.REQUIREMENT_GENERATION:
+                        await self._generate_requirements(session, run)
+                    elif run.analysis_type is AnalysisType.REQUIREMENT_VALIDATION:
+                        await self._validate_requirement(session, run)
+                    elif run.analysis_type is AnalysisType.CONSISTENCY_CHECK:
+                        await self._check_consistency(session, run)
                     else:
-                        failed_run.next_attempt_at = datetime.now(UTC) + timedelta(
-                            seconds=2 ** max(failed_run.attempt_count - 1, 0)
-                        )
+                        raise ValueError(f"Unsupported analysis type: {run.analysis_type}")
+                    # Flush artifacts tentatively, then fence ownership in the same transaction.
+                    # Any lost lease rolls back artifacts, snapshots and issue reconciliation.
+                    session.flush()
+                    now = self.leases.now(session)
+                    if not self.leases.owned_update(
+                        session,
+                        run_id,
+                        token,
+                        status=AnalysisStatus.COMPLETED,
+                        completed_at=now,
+                        heartbeat_at=now,
+                        input_snapshot=run.input_snapshot,
+                        output_json=run.output_json,
+                    ):
+                        raise LeaseLost("Worker no longer owns this analysis attempt")
                     session.commit()
-                logger.exception(
-                    "analysis_failed analysis_run_id=%s duration_ms=%.2f",
-                    run_id,
-                    (time.perf_counter() - started) * 1000,
-                )
+                    logger.info(
+                        "analysis_completed analysis_run_id=%s attempt=%s operation=%s model=%s "
+                        "duration_ms=%.2f status=COMPLETED",
+                        run_id,
+                        token,
+                        run.analysis_type,
+                        run.model,
+                        (time.perf_counter() - started) * 1000,
+                    )
+                except asyncio.CancelledError:
+                    session.rollback()
+                    if lost.is_set():
+                        return
+                    await asyncio.to_thread(
+                        self.leases.fail,
+                        run_id,
+                        token,
+                        "WORKER_STOPPED",
+                        "Worker stopped before commit",
+                    )
+                    raise
+                except LeaseLost:
+                    session.rollback()
+                    logger.warning("analysis_ownership_lost run_id=%s attempt=%s", run_id, token)
+                except Exception as exc:
+                    session.rollback()
+                    await asyncio.to_thread(
+                        self.leases.fail,
+                        run_id,
+                        token,
+                        type(exc).__name__.upper(),
+                        f"{type(exc).__name__}: {exc}",
+                        isinstance(exc, InvalidStateTransition),
+                    )
+                    logger.exception("analysis_failed analysis_run_id=%s", run_id)
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
 
     async def _analyze_feedback(self, session: Session, run: AnalysisRun) -> None:
         feedback_ids = [UUID(item) for item in (run.input_snapshot or {})["feedback_ids"]]
-        project = session.get(Project, run.project_id)
-        found_items = list(session.scalars(select(Feedback).where(Feedback.id.in_(feedback_ids))))
+        project = active_project(session, run.project_id)
+        found_items = lock_inputs(session, Feedback, feedback_ids)
+        if any(
+            item.project_id != run.project_id or item.status is not FeedbackStatus.NEW
+            for item in found_items
+        ):
+            raise InvalidStateTransition("Analysis requires new feedback in the same project")
         items_by_id = {item.id: item for item in found_items}
         if len(items_by_id) != len(feedback_ids):
             raise AIOutputValidationError(
@@ -256,15 +303,26 @@ class AnalysisDispatcher:
                     }
                 )
 
-        run.output_json = {
-            "feedback_results": [item.model_dump(mode="json") for item in feedback_results],
-            "candidate_needs": [item.model_dump(mode="json") for item in candidate_needs],
-            "feedback_mappings": mappings,
-        }
+        stage_run_data(
+            run,
+            "output_json",
+            {
+                "feedback_results": [item.model_dump(mode="json") for item in feedback_results],
+                "candidate_needs": [item.model_dump(mode="json") for item in candidate_needs],
+                "feedback_mappings": mappings,
+            },
+        )
 
     async def _generate_requirements(self, session: Session, run: AnalysisRun) -> None:
         need_ids = [UUID(item) for item in (run.input_snapshot or {})["need_ids"]]
-        project = session.get(Project, run.project_id)
+        locked_needs = lock_inputs(session, UserNeed, need_ids)
+        if len(locked_needs) != len(need_ids) or any(
+            need.project_id != run.project_id or need.status is not UserNeedStatus.CONFIRMED
+            for need in locked_needs
+        ):
+            raise InvalidStateTransition("Generation requires confirmed needs in the same project")
+        ensure_no_requirements(session, need_ids)
+        project = active_project(session, run.project_id)
         needs = list(
             session.scalars(
                 select(UserNeed)
@@ -284,7 +342,7 @@ class AnalysisDispatcher:
                 self._requirement_data(requirement) for requirement in existing_requirements
             ],
         }
-        run.input_snapshot = {**(run.input_snapshot or {}), "context": context}
+        stage_run_data(run, "input_snapshot", {**(run.input_snapshot or {}), "context": context})
         output = await self.ai_client.generate_requirements(context)
         allowed_ids = set(need_ids)
         service = RequirementService(session)
@@ -301,7 +359,7 @@ class AnalysisDispatcher:
                 Decimal(str(candidate.confidence)) if candidate.confidence is not None else None,
                 source_analysis_run_id=run.id,
             )
-        run.output_json = output.model_dump(mode="json")
+        stage_run_data(run, "output_json", output.model_dump(mode="json"))
 
     async def _validate_requirement(self, session: Session, run: AnalysisRun) -> None:
         requirement_id = UUID((run.input_snapshot or {})["requirement_id"])
@@ -336,9 +394,9 @@ class AnalysisDispatcher:
             needs,
             int((run.input_snapshot or {}).get("validation_evidence_candidate_limit", 10)),
         )
-        if any(
-            link.feedback.project_id != run.project_id for link in grouping_links
-        ) or any(candidate.feedback.project_id != run.project_id for candidate in candidates):
+        if any(link.feedback.project_id != run.project_id for link in grouping_links) or any(
+            candidate.feedback.project_id != run.project_id for candidate in candidates
+        ):
             raise CrossProjectReferenceError(
                 "Validation evidence must belong to the analysis project"
             )
@@ -347,11 +405,10 @@ class AnalysisDispatcher:
                 "feedback_id": str(link.feedback.id),
                 "user_need_id": str(link.need.id),
                 "content": link.feedback.content,
+                "status": link.feedback.status.value,
                 "source": link.feedback.source,
                 "feedback_date": (
-                    link.feedback.feedback_date.isoformat()
-                    if link.feedback.feedback_date
-                    else None
+                    link.feedback.feedback_date.isoformat() if link.feedback.feedback_date else None
                 ),
                 "linked_at": link.created_at.isoformat(),
                 "relevance_score": (
@@ -364,6 +421,7 @@ class AnalysisDispatcher:
             {
                 "feedback_id": str(candidate.feedback.id),
                 "content": candidate.feedback.content,
+                "status": candidate.feedback.status.value,
                 "source": candidate.feedback.source,
                 "feedback_date": (
                     candidate.feedback.feedback_date.isoformat()
@@ -398,14 +456,23 @@ class AnalysisDispatcher:
             "validation_evidence_candidates": validation_candidates,
             "existing_requirements": [self._requirement_data(item) for item in existing],
         }
-        run.input_snapshot = {
-            **(run.input_snapshot or {}),
-            "retrieval_algorithm_version": RETRIEVAL_ALGORITHM_VERSION,
-            "validation_evidence_candidate_limit": int(
-                (run.input_snapshot or {}).get("validation_evidence_candidate_limit", 10)
-            ),
-            "context": context,
-        }
+        stage_run_data(
+            run,
+            "input_snapshot",
+            {
+                **(run.input_snapshot or {}),
+                "retrieval_algorithm_version": RETRIEVAL_ALGORITHM_VERSION,
+                "requirement_content_fingerprint": {
+                    "version": FINGERPRINT_VERSION,
+                    "sha256": content_fingerprint(context["requirement"]),
+                },
+                "validation_context_captured_at": datetime.now(UTC).isoformat(),
+                "validation_evidence_candidate_limit": int(
+                    (run.input_snapshot or {}).get("validation_evidence_candidate_limit", 10)
+                ),
+                "context": context,
+            },
+        )
         for link in grouping_links:
             session.add(
                 ValidationEvidenceLink(
@@ -446,6 +513,8 @@ class AnalysisDispatcher:
             raise AIOutputValidationError(
                 "AI must classify every grouping and validation evidence feedback id"
             )
+        if RequirementRepository(session).lock_validation_publication(requirement.id) is None:
+            raise AIOutputValidationError("The validated requirement no longer exists")
         session.flush()
         persisted_links = list(
             session.scalars(
@@ -459,7 +528,7 @@ class AnalysisDispatcher:
             link.validation_relation = assessment.relation
             link.validation_rationale = assessment.rationale
         self._reconcile_issues(session, requirement.id, run.id, output.issues)
-        run.output_json = output.model_dump(mode="json")
+        stage_run_data(run, "output_json", output.model_dump(mode="json"))
 
     @staticmethod
     def _reconcile_issues(
@@ -477,12 +546,28 @@ class AnalysisDispatcher:
             )
         )
         finding_keys = {(finding.type, finding.reason.strip()) for finding in findings}
-        existing_keys = {(issue.issue_type, issue.description.strip()) for issue in existing}
+        existing_by_key = {
+            (issue.issue_type, issue.description.strip()): issue for issue in existing
+        }
         for issue in existing:
             if (issue.issue_type, issue.description.strip()) not in finding_keys:
                 issue.status = IssueStatus.RESOLVED
         for finding in findings:
-            if (finding.type, finding.reason.strip()) in existing_keys:
+            key = (finding.type, finding.reason.strip())
+            confidence = (
+                Decimal(str(finding.confidence)) if finding.confidence is not None else None
+            )
+            existing_issue = existing_by_key.get(key)
+            if existing_issue is not None:
+                # An open issue represents the current validation result. Refresh its
+                # AI-derived fields and provenance when the same issue appears again.
+                existing_issue.severity = finding.severity
+                existing_issue.evidence = finding.problematic_text
+                existing_issue.suggestion = finding.suggestion
+                existing_issue.suggested_change = finding.suggested_change
+                existing_issue.suggested_requirement = finding.suggested_requirement
+                existing_issue.confidence = confidence
+                existing_issue.source_analysis_run_id = analysis_run_id
                 continue
             session.add(
                 RequirementIssue(
@@ -494,9 +579,7 @@ class AnalysisDispatcher:
                     suggestion=finding.suggestion,
                     suggested_change=finding.suggested_change,
                     suggested_requirement=finding.suggested_requirement,
-                    confidence=(
-                        Decimal(str(finding.confidence)) if finding.confidence is not None else None
-                    ),
+                    confidence=confidence,
                     status=IssueStatus.OPEN,
                     source_analysis_run_id=analysis_run_id,
                 )
@@ -605,10 +688,14 @@ class AnalysisDispatcher:
                 )
         session.add_all(findings)
         session.flush()
-        run.output_json = {
-            "finding_count": len(findings),
-            "finding_ids": [str(item.id) for item in findings],
-        }
+        stage_run_data(
+            run,
+            "output_json",
+            {
+                "finding_count": len(findings),
+                "finding_ids": [str(item.id) for item in findings],
+            },
+        )
 
     @staticmethod
     def _project_data(project: Project | None) -> dict[str, Any]:

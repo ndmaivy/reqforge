@@ -118,7 +118,7 @@ export function Dashboard({ project, feedback, needs, requirements, activities, 
                 {[
                   { label: tr.feedback.add, icon: Plus, action: onOpenAddFeedback },
                   { label: tr.feedback.import, icon: Upload, action: onOpenImport },
-                  { label: tr.dashboard.publicFeedback, icon: Globe, action: () => { onNavigate("feedback"); onOpenPublicLink?.(); } },
+                  { label: tr.dashboard.publicFeedback, icon: Globe, action: () => onOpenPublicLink?.() },
                   { label: tr.dashboard.analyzeAI, icon: Sparkles, action: onRunAnalysis },
                   { label: tr.dashboard.generateReqs, icon: FileText, action: onOpenGenerateReqs },
                 ].map(({ label, icon: Icon, action }) => (

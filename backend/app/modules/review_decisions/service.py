@@ -61,6 +61,8 @@ class ReviewDecisionService:
         source_analysis_run_id: UUID | None,
         ai_confidence_snapshot: Decimal | None,
         proposal_snapshot: dict[str, Any],
+        validation_analysis_run_id: UUID | None = None,
+        validation_status_snapshot: str | None = None,
         review_note: str | None = None,
     ) -> ReviewDecisionEvent:
         event = ReviewDecisionEvent(
@@ -73,12 +75,35 @@ class ReviewDecisionService:
             reviewer_id=reviewer_id,
             decided_at=datetime.now(UTC),
             source_analysis_run_id=source_analysis_run_id,
+            validation_analysis_run_id=validation_analysis_run_id,
+            validation_status_snapshot=validation_status_snapshot,
             ai_confidence_snapshot=ai_confidence_snapshot,
             proposal_snapshot=proposal_snapshot,
             review_note=review_note,
         )
         session.add(event)
         return event
+
+    @staticmethod
+    def latest_decision_for_subject(
+        session: Session,
+        *,
+        project_id: UUID,
+        subject_type: ReviewSubjectType,
+        subject_id: UUID,
+        decision: ReviewDecision,
+    ) -> ReviewDecisionEvent | None:
+        return session.scalar(
+            select(ReviewDecisionEvent)
+            .where(
+                ReviewDecisionEvent.project_id == project_id,
+                ReviewDecisionEvent.subject_type == subject_type,
+                ReviewDecisionEvent.subject_id == subject_id,
+                ReviewDecisionEvent.decision == decision,
+            )
+            .order_by(ReviewDecisionEvent.decided_at.desc(), ReviewDecisionEvent.id.desc())
+            .limit(1)
+        )
 
     @staticmethod
     def list_for_subject(

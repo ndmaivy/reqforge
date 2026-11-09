@@ -7,8 +7,15 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.ai.client import OpenAICompatibleClient, StubAIClient, create_ai_client
+from app.ai.prompts.feedback_analysis import PROMPT_VERSION as FEEDBACK_PROMPT_VERSION
+from app.ai.prompts.requirement_generation import PROMPT_VERSION as GENERATION_PROMPT_VERSION
+from app.ai.prompts.requirement_validation import PROMPT_VERSION as VALIDATION_PROMPT_VERSION
+from app.ai.schemas.feedback_analysis import FeedbackAnalysisOutput
+from app.ai.schemas.requirement_generation import RequirementGenerationOutput
+from app.ai.schemas.requirement_validation import RequirementValidationOutput
 from app.core.config import Settings
 from app.core.exceptions import AIOutputValidationError, AIProviderError
 
@@ -358,3 +365,183 @@ def test_generation_and_validation_paths_use_their_structured_schemas():
     assert generation.requirements[0].type.value == "FUNCTIONAL"
     assert validation.issues[0].type.value == "UNSUPPORTED_ASSUMPTION"
     assert validation.issues[0].problematic_text == "after a timeout"
+
+
+def test_confidence_prompt_versions_are_bumped():
+    assert FEEDBACK_PROMPT_VERSION == "feedback_analysis_v3"
+    assert GENERATION_PROMPT_VERSION == "requirement_generation_v3"
+    assert VALIDATION_PROMPT_VERSION == "requirement_validation_v6"
+
+
+@pytest.mark.parametrize(
+    ("schema", "payload"),
+    [
+        (
+            FeedbackAnalysisOutput,
+            {
+                "feedback_results": [],
+                "candidate_needs": [
+                    {
+                        "title": "Need",
+                        "description": "Description",
+                        "source_feedback_ids": [str(uuid4())],
+                        "confidence": 0.6123,
+                    }
+                ],
+            },
+        ),
+        (
+            RequirementGenerationOutput,
+            {
+                "requirements": [
+                    {
+                        "title": "Requirement",
+                        "description": "Description",
+                        "type": "FUNCTIONAL",
+                        "source_need_ids": [str(uuid4())],
+                        "confidence": 0.6123,
+                    }
+                ]
+            },
+        ),
+        (
+            RequirementValidationOutput,
+            {
+                "intent_preservation": "GOOD",
+                "evidence_strength": "MEDIUM",
+                "review_priority": "LOW",
+                "issues": [
+                    {
+                        "type": "AMBIGUITY",
+                        "severity": "LOW",
+                        "reason": "Could be interpreted in more than one way.",
+                        "confidence": 0.6123,
+                    }
+                ],
+            },
+        ),
+    ],
+)
+def test_confidence_schema_preserves_valid_number_and_explicit_null(schema, payload):
+    confidence_path = (
+        "candidate_needs" if schema is FeedbackAnalysisOutput else
+        "requirements" if schema is RequirementGenerationOutput else "issues"
+    )
+    first = schema.model_validate(payload)
+    collection = getattr(first, confidence_path)
+    assert collection[0].confidence == 0.6123
+
+    payload[confidence_path][0]["confidence"] = None
+    second = schema.model_validate(payload)
+    assert getattr(second, confidence_path)[0].confidence is None
+
+
+@pytest.mark.parametrize(
+    ("schema", "payload", "confidence_path"),
+    [
+        (
+            FeedbackAnalysisOutput,
+            {"feedback_results": [], "candidate_needs": [{
+                "title": "Need", "description": "Description",
+                "source_feedback_ids": [str(uuid4())],
+            }]},
+            "candidate_needs",
+        ),
+        (
+            RequirementGenerationOutput,
+            {"requirements": [{
+                "title": "Requirement", "description": "Description",
+                "type": "FUNCTIONAL", "source_need_ids": [str(uuid4())],
+            }]},
+            "requirements",
+        ),
+        (
+            RequirementValidationOutput,
+            {"intent_preservation": "GOOD", "evidence_strength": "MEDIUM",
+             "review_priority": "LOW", "issues": [{
+                 "type": "AMBIGUITY", "severity": "LOW", "reason": "Ambiguous"
+             }]},
+            "issues",
+        ),
+    ],
+)
+def test_confidence_field_is_required_even_when_nullable(schema, payload, confidence_path):
+    with pytest.raises(ValidationError):
+        schema.model_validate(payload)
+
+
+@pytest.mark.parametrize("invalid_confidence", ["0.7", True, -0.01, 1.01, 0.12345])
+@pytest.mark.parametrize(
+    ("schema", "payload", "confidence_path"),
+    [
+        (FeedbackAnalysisOutput, {"feedback_results": [], "candidate_needs": [{
+            "title": "Need", "description": "Description",
+            "source_feedback_ids": [str(uuid4())], "confidence": 0.5,
+        }]}, "candidate_needs"),
+        (RequirementGenerationOutput, {"requirements": [{
+            "title": "Requirement", "description": "Description",
+            "type": "FUNCTIONAL", "source_need_ids": [str(uuid4())], "confidence": 0.5,
+        }]}, "requirements"),
+        (RequirementValidationOutput, {"intent_preservation": "GOOD", "evidence_strength": "MEDIUM",
+            "review_priority": "LOW", "issues": [{
+                "type": "AMBIGUITY", "severity": "LOW", "reason": "Ambiguous", "confidence": 0.5,
+            }]}, "issues"),
+    ],
+)
+def test_confidence_rejects_invalid_types_and_out_of_range_values(
+    schema, payload, confidence_path, invalid_confidence
+):
+    payload[confidence_path][0]["confidence"] = invalid_confidence
+    with pytest.raises(ValidationError):
+        schema.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("method_name", "payload"),
+    [
+        (
+            "analyze_feedback",
+            {"feedback_results": [], "candidate_needs": [{
+                "title": "Need", "description": "Description",
+                "source_feedback_ids": [str(uuid4())],
+            }]},
+        ),
+        (
+            "generate_requirements",
+            {"requirements": [{
+                "title": "Requirement", "description": "Description",
+                "type": "FUNCTIONAL", "source_need_ids": [str(uuid4())],
+            }]},
+        ),
+        (
+            "validate_requirement",
+            {"intent_preservation": "GOOD", "evidence_strength": "MEDIUM",
+             "review_priority": "LOW", "issues": [{
+                 "type": "AMBIGUITY", "severity": "LOW", "reason": "Ambiguous"
+             }]},
+        ),
+    ],
+)
+def test_provider_parser_rejects_missing_confidence_field(method_name, payload):
+    request_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(payload)}}]},
+        )
+
+    client = OpenAICompatibleClient(real_settings(), httpx.MockTransport(handler))
+
+    async def execute():
+        try:
+            method = getattr(client, method_name)
+            await method({})
+        finally:
+            await client.close()
+
+    with pytest.raises(AIOutputValidationError, match="expected schema"):
+        asyncio.run(execute())
+    assert request_count == 2

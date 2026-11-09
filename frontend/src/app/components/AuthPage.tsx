@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { ArrowRight, Loader, LockKeyhole, Mail, UserRound } from "lucide-react";
 import logoImg from "../../imports/image.png";
 import { getErrorMessage } from "../../services/api";
@@ -9,10 +10,11 @@ type AuthMode = "login" | "register";
 
 interface AuthPageProps {
   onAuthenticated: (response: AuthResponse) => void;
+  mode: AuthMode;
+  returnTo?: string;
 }
 
-export function AuthPage({ onAuthenticated }: AuthPageProps) {
-  const [mode, setMode] = useState<AuthMode>("login");
+export function AuthPage({ onAuthenticated, mode, returnTo }: AuthPageProps) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,13 +23,6 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [submitting, setSubmitting] = useState(false);
 
   const isRegister = mode === "register";
-
-  const switchMode = (nextMode: AuthMode) => {
-    setMode(nextMode);
-    setError(null);
-    setPassword("");
-    setConfirmPassword("");
-  };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -151,13 +146,13 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
 
         <p className="mt-6 text-center" style={{ fontSize: "12.5px", color: "var(--muted-foreground)" }}>
           {isRegister ? "Already have an account?" : "New to ReqForge?"}{" "}
-          <button
-            type="button"
-            onClick={() => switchMode(isRegister ? "login" : "register")}
+          <Link
+            to={isRegister ? "/login" : "/register"}
+            state={{ from: returnTo }}
             style={{ color: "#1E3A8A", fontWeight: 600 }}
           >
             {isRegister ? "Sign in" : "Create an account"}
-          </button>
+          </Link>
         </p>
       </section>
     </main>

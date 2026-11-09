@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+import { projectPath } from "../../utils/routing";
 import { useState, useMemo } from "react";
 import { Search, Plus, Globe, Smartphone, Monitor, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -218,7 +220,7 @@ export function ProjectsPage({
                     style={{ fontSize: "14px", fontWeight: 600, color: "var(--foreground)", marginBottom: "4px", lineHeight: 1.3 }}
                     title={project.name}
                   >
-                    {project.name}
+                    <Link to={projectPath(project.id)} onClick={(event) => event.stopPropagation()}>{project.name}</Link>
                   </h3>
 
                   {/* Description — 2-line clamp */}

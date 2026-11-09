@@ -13,7 +13,10 @@ from app.db.models.enums import (
     AnalysisType,
     UserNeedStatus,
 )
+from app.modules.analysis.dispatcher import AnalysisDispatcher
 from app.modules.needs.service import UserNeedService
+from app.modules.requirements.schemas import RequirementApprovalRequest
+from app.modules.requirements.service import RequirementService
 
 
 def _project(client, name: str = "Review history") -> str:
@@ -65,7 +68,7 @@ def _manual_requirement(client, project_id: str) -> str:
     return response.json()["data"]["id"]
 
 
-def _make_current_validation(client, project_id: str, requirement_id: str) -> None:
+def _make_current_validation(client, project_id: str, requirement_id: str) -> str:
     with client.app.state.session_factory() as session:
         requirement = session.get(Requirement, UUID(requirement_id))
         run = AnalysisRun(
@@ -76,12 +79,17 @@ def _make_current_validation(client, project_id: str, requirement_id: str) -> No
             created_by_id=session.scalar(select(User.id).where(User.email == "test@example.com")),
             subject_requirement_id=requirement.id,
             status=AnalysisStatus.COMPLETED,
+            started_at=datetime.now(UTC),
             completed_at=datetime.now(UTC),
-            input_snapshot={"requirement_id": requirement_id},
+            input_snapshot={
+                "requirement_id": requirement_id,
+                "context": {"requirement": AnalysisDispatcher._requirement_data(requirement)},
+            },
             output_json={"issues": []},
         )
         session.add(run)
         session.commit()
+        return str(run.id)
 
 
 def test_user_need_confirm_and_reject_create_append_only_events(client):
@@ -115,6 +123,8 @@ def test_user_need_confirm_and_reject_create_append_only_events(client):
         f"/api/v1/projects/{project_id}/needs/{rejected_need_id}/review-decisions"
     )
     assert rejected_history.json()["data"][0]["decision"] == "REJECTED"
+    assert rejected_history.json()["data"][0]["validation_analysis_run_id"] is None
+    assert rejected_history.json()["data"][0]["validation_status_snapshot"] is None
 
 
 def test_ai_generated_need_history_keeps_source_run_and_confidence(client):
@@ -130,6 +140,33 @@ def test_ai_generated_need_history_keeps_source_run_and_confidence(client):
         "source_analysis_run_id"
     ]
 
+    original_run_id = UUID(event["source_analysis_run_id"])
+    with client.app.state.session_factory() as session:
+        need = session.get(UserNeed, UUID(need_id))
+        user_id = session.scalar(select(User.id).where(User.email == "test@example.com"))
+        replacement_run = AnalysisRun(
+            project_id=UUID(project_id),
+            analysis_type=AnalysisType.FEEDBACK_ANALYSIS,
+            model="stub",
+            idempotency_key=f"replacement-source-{uuid4()}",
+            created_by_id=user_id,
+            status=AnalysisStatus.COMPLETED,
+        )
+        session.add(replacement_run)
+        session.flush()
+        need.title = "Edited after confirmation"
+        need.confidence = Decimal("0.1000")
+        need.source_analysis_run_id = replacement_run.id
+        session.commit()
+
+    unchanged_event = client.get(
+        f"/api/v1/projects/{project_id}/needs/{need_id}/review-decisions"
+    ).json()["data"][0]
+    assert unchanged_event["source_analysis_run_id"] == str(original_run_id)
+    assert unchanged_event["ai_confidence_snapshot"] == "0.9000"
+    assert unchanged_event["proposal_snapshot"]["title"] == "Remember medication"
+    assert unchanged_event["proposal_snapshot"]["confidence"] == "0.9000"
+
 
 def test_requirement_reject_reopen_and_approve_are_recorded(client):
     project_id = _project(client, "Requirement review history")
@@ -142,15 +179,20 @@ def test_requirement_reject_reopen_and_approve_are_recorded(client):
     assert rejected_history.json()["data"][0]["decision"] == "REJECTED"
 
     requirement_id = _manual_requirement(client, project_id)
-    _make_current_validation(client, project_id, requirement_id)
+    first_validation_id = _make_current_validation(client, project_id, requirement_id)
     approved = client.post(
         f"/api/v1/projects/{project_id}/requirements/{requirement_id}/approve", json={}
     )
     assert approved.status_code == 200
+    first_approval = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions"
+    ).json()["data"][0]
+    assert first_approval["validation_analysis_run_id"] == first_validation_id
+    assert first_approval["validation_status_snapshot"] == "CURRENT"
     assert client.post(
         f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reopen"
     ).status_code == 200
-    _make_current_validation(client, project_id, requirement_id)
+    second_validation_id = _make_current_validation(client, project_id, requirement_id)
     assert client.post(
         f"/api/v1/projects/{project_id}/requirements/{requirement_id}/approve", json={}
     ).status_code == 200
@@ -165,6 +207,26 @@ def test_requirement_reject_reopen_and_approve_are_recorded(client):
         "APPROVED",
     ]
     assert all(event["source_analysis_run_id"] is None for event in history.json()["data"])
+    assert [event["validation_analysis_run_id"] for event in history.json()["data"]] == [
+        second_validation_id,
+        first_validation_id,
+        first_validation_id,
+    ]
+    assert all(event["validation_status_snapshot"] == "CURRENT" for event in history.json()["data"])
+
+    # A newer validation after a decision must not rewrite the stored run association.
+    _make_current_validation(client, project_id, requirement_id)
+    history_after_rerun = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions"
+    ).json()["data"]
+    assert [event["validation_analysis_run_id"] for event in history_after_rerun] == [
+        second_validation_id,
+        first_validation_id,
+        first_validation_id,
+    ]
+    assert all(
+        event["validation_status_snapshot"] == "CURRENT" for event in history_after_rerun
+    )
     first_page = client.get(
         f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions",
         params={"page": 1, "page_size": 2},
@@ -176,6 +238,55 @@ def test_requirement_reject_reopen_and_approve_are_recorded(client):
         params={"page": 2, "page_size": 2},
     )
     assert len(second_page.json()["data"]) == 1
+
+
+def test_requirement_reject_snapshots_existing_validation_state(client):
+    project_id = _project(client, "Reject with validation")
+    requirement_id = _manual_requirement(client, project_id)
+    validation_id = _make_current_validation(client, project_id, requirement_id)
+
+    assert client.post(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reject"
+    ).status_code == 200
+    event = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions"
+    ).json()["data"][0]
+    assert event["decision"] == "REJECTED"
+    assert event["validation_analysis_run_id"] == validation_id
+    assert event["validation_status_snapshot"] == "CURRENT"
+
+
+def test_requirement_reject_without_validation_records_not_run(client):
+    project_id = _project(client, "Reject without validation")
+    requirement_id = _manual_requirement(client, project_id)
+
+    assert client.post(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reject"
+    ).status_code == 200
+    event = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions"
+    ).json()["data"][0]
+    assert event["validation_analysis_run_id"] is None
+    assert event["validation_status_snapshot"] == "NOT_RUN"
+
+
+def test_requirement_reject_records_outdated_validation_state(client):
+    project_id = _project(client, "Reject with outdated validation")
+    requirement_id = _manual_requirement(client, project_id)
+    validation_id = _make_current_validation(client, project_id, requirement_id)
+    with client.app.state.session_factory() as session:
+        requirement = session.get(Requirement, UUID(requirement_id))
+        requirement.description = "A changed requirement needs another validation."
+        session.commit()
+
+    assert client.post(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reject"
+    ).status_code == 200
+    event = client.get(
+        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/review-decisions"
+    ).json()["data"][0]
+    assert event["validation_analysis_run_id"] == validation_id
+    assert event["validation_status_snapshot"] == "OUTDATED"
 
 
 def test_requirement_history_is_project_scoped_and_snapshot_is_immutable(client):
@@ -222,3 +333,90 @@ def test_review_event_and_status_roll_back_together(client):
         assert session.scalar(
             select(ReviewDecisionEvent).where(ReviewDecisionEvent.subject_id == need.id)
         ) is None
+
+
+def test_reviewed_need_cannot_be_deleted_and_history_remains_accessible(client):
+    project_id = _project(client, "Deleted subject history")
+    need_id = _candidate_need(client, project_id, ai_generated=True)
+    assert client.post(f"/api/v1/projects/{project_id}/needs/{need_id}/confirm").status_code == 200
+
+    delete_response = client.delete(f"/api/v1/projects/{project_id}/needs/{need_id}")
+    assert delete_response.status_code == 409
+    with client.app.state.session_factory() as session:
+        assert session.get(UserNeed, UUID(need_id)) is not None
+        event = session.scalar(
+            select(ReviewDecisionEvent).where(ReviewDecisionEvent.subject_id == UUID(need_id))
+        )
+        assert event is not None
+        assert event.proposal_snapshot["title"] == "Remember medication"
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/needs/{need_id}/review-decisions"
+    )
+    assert response.status_code == 200
+    assert len(response.json()["data"]) == 1
+
+
+def test_archiving_project_preserves_review_history(client):
+    project_id = _project(client, "Archived review history")
+    need_id = _candidate_need(client, project_id, ai_generated=True)
+    assert client.post(f"/api/v1/projects/{project_id}/needs/{need_id}/confirm").status_code == 200
+
+    archived = client.post(f"/api/v1/projects/{project_id}/archive")
+    assert archived.status_code == 200
+    history = client.get(
+        f"/api/v1/projects/{project_id}/needs/{need_id}/review-decisions"
+    )
+    assert history.status_code == 200
+    assert history.json()["data"][0]["decision"] == "CONFIRMED"
+
+
+def test_review_history_has_no_mutation_routes(client):
+    project_id = _project(client, "Append-only API")
+    need_id = _candidate_need(client, project_id)
+    assert client.post(f"/api/v1/projects/{project_id}/needs/{need_id}/confirm").status_code == 200
+    history_path = f"/api/v1/projects/{project_id}/needs/{need_id}/review-decisions"
+
+    assert client.patch(history_path, json={}).status_code == 405
+    assert client.put(history_path, json={}).status_code == 405
+    assert client.delete(history_path).status_code == 405
+    assert len(client.get(history_path).json()["data"]) == 1
+
+
+def test_review_event_provenance_foreign_keys_are_restrictive():
+    delete_actions = {
+        column.name: foreign_key.ondelete
+        for foreign_key in ReviewDecisionEvent.__table__.foreign_key_constraints
+        for column in foreign_key.columns
+    }
+    assert delete_actions["project_id"] == "RESTRICT"
+    assert delete_actions["reviewer_id"] == "RESTRICT"
+    assert delete_actions["source_analysis_run_id"] == "RESTRICT"
+    assert delete_actions["validation_analysis_run_id"] == "RESTRICT"
+
+
+def test_requirement_validation_snapshot_rolls_back_with_review(client):
+    project_id = _project(client, "Atomic requirement review")
+    requirement_id = _manual_requirement(client, project_id)
+    validation_id = _make_current_validation(client, project_id, requirement_id)
+    with client.app.state.session_factory() as session:
+        user_id = session.scalar(select(User.id).where(User.email == "test@example.com"))
+        service = RequirementService(session)
+        with patch.object(session, "commit", side_effect=RuntimeError("forced rollback")):
+            try:
+                service.approve(
+                    UUID(project_id),
+                    UUID(requirement_id),
+                    RequirementApprovalRequest(),
+                    user_id,
+                )
+            except RuntimeError:
+                session.rollback()
+            else:  # pragma: no cover - defensive assertion
+                raise AssertionError("expected commit failure")
+        requirement = session.get(Requirement, UUID(requirement_id))
+        assert requirement.status.value == "NEEDS_REVIEW"
+        assert session.scalar(
+            select(ReviewDecisionEvent).where(ReviewDecisionEvent.subject_id == requirement.id)
+        ) is None
+        assert session.get(AnalysisRun, UUID(validation_id)) is not None

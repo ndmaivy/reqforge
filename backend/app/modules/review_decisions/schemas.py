@@ -23,6 +23,8 @@ class ReviewDecisionEventResponse(BaseModel):
     reviewer_id: UUID | None
     decided_at: datetime
     source_analysis_run_id: UUID | None
+    validation_analysis_run_id: UUID | None
+    validation_status_snapshot: str | None
     ai_confidence_snapshot: Decimal | None
     proposal_snapshot: dict[str, Any]
     review_note: str | None

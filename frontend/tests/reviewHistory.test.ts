@@ -4,6 +4,7 @@ import {
   getReviewDecisionLabel,
   getReviewHistoryPageCount,
   getReviewHistoryViewState,
+  getValidationStatusSnapshotLabel,
 } from "../src/utils/reviewHistory.ts";
 
 const labels = {
@@ -36,4 +37,16 @@ test("pagination calculates page count and keeps an empty list on page one", () 
   assert.equal(getReviewHistoryPageCount(0, 20), 1);
   assert.equal(getReviewHistoryPageCount(20, 20), 1);
   assert.equal(getReviewHistoryPageCount(21, 20), 2);
+});
+
+test("validation provenance labels are localized and nullable history stays hidden", () => {
+  const statusLabels = {
+    current: "Current at decision",
+    outdated: "Outdated at decision",
+    notRun: "No completed validation",
+  };
+  assert.equal(getValidationStatusSnapshotLabel("CURRENT", statusLabels), "Current at decision");
+  assert.equal(getValidationStatusSnapshotLabel("OUTDATED", statusLabels), "Outdated at decision");
+  assert.equal(getValidationStatusSnapshotLabel("NOT_RUN", statusLabels), "No completed validation");
+  assert.equal(getValidationStatusSnapshotLabel(null, statusLabels), null);
 });

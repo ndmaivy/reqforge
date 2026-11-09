@@ -1,4 +1,6 @@
 import { useRef, useEffect, useState } from "react";
+import { Link, useParams } from "react-router";
+import { projectPath } from "../../utils/routing";
 import {
   Bell, Sun, Moon, Globe, LogOut, User, ChevronRight, Check,
 } from "lucide-react";
@@ -18,7 +20,6 @@ const LANGS: { code: Lang; label: string; native: string; flag: string }[] = [
 interface TopBarProps {
   project?: Project;
   activeScreen?: Screen;
-  onBackToProjects?: () => void;
   user: AuthUser;
   onLogout: () => void;
 }
@@ -32,7 +33,8 @@ function userInitials(fullName: string): string {
     .join("") || "U";
 }
 
-export function TopBar({ project, activeScreen, onBackToProjects, user, onLogout }: TopBarProps) {
+export function TopBar({ project, activeScreen, user, onLogout }: TopBarProps) {
+  const { needId, requirementId } = useParams();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -80,25 +82,26 @@ export function TopBar({ project, activeScreen, onBackToProjects, user, onLogout
       <div className="flex items-center gap-1.5">
         {project && activeScreen ? (
           <>
-            <button
-              onClick={onBackToProjects}
+            <Link
+              to="/dashboard"
               className="transition-opacity hover:opacity-70 whitespace-nowrap"
               style={{ fontSize: "12.5px", color: "#CBD5E1" }}
             >
               {tr.nav.allProjects}
-            </button>
+            </Link>
             <ChevronRight size={11} style={{ color: "#E2E8F0" }} />
-            <button
-              onClick={onBackToProjects}
+            <Link
+              to={projectPath(project.id)}
               className="transition-opacity hover:opacity-70 whitespace-nowrap"
               style={{ fontSize: "12.5px", color: "#94A3B8" }}
             >
               {project.name}
-            </button>
+            </Link>
             <ChevronRight size={11} style={{ color: "#E2E8F0" }} />
             <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#1E3A8A", whiteSpace: "nowrap" }}>
-              {screenLabels[activeScreen]}
+              {needId || requirementId ? <Link to={projectPath(project.id, activeScreen)}>{screenLabels[activeScreen]}</Link> : screenLabels[activeScreen]}
             </span>
+            {(needId || requirementId) && <><ChevronRight size={11} style={{ color: "#E2E8F0" }} /><span className="text-xs font-semibold text-blue-900">{requirementId ? tr.requirements.detailBreadcrumb : tr.routing.needDetail}</span></>}
           </>
         ) : (
           <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#1E3A8A", whiteSpace: "nowrap" }}>

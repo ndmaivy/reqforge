@@ -7,6 +7,24 @@ export interface ReviewHistoryLabels {
   reopened: string;
 }
 
+export interface ValidationSnapshotLabels {
+  current: string;
+  outdated: string;
+  notRun: string;
+}
+
+export type ValidationStatusSnapshot = "CURRENT" | "OUTDATED" | "NOT_RUN" | null;
+
+export function getValidationStatusSnapshotLabel(
+  status: ValidationStatusSnapshot,
+  labels: ValidationSnapshotLabels,
+): string | null {
+  if (status === "CURRENT") return labels.current;
+  if (status === "OUTDATED") return labels.outdated;
+  if (status === "NOT_RUN") return labels.notRun;
+  return null;
+}
+
 export type ReviewHistoryViewState = "loading" | "error" | "empty" | "events";
 
 export function getReviewHistoryViewState(input: {

@@ -12,6 +12,8 @@ export interface ReviewDecisionEventDto {
   reviewer_id: string | null;
   decided_at: string;
   source_analysis_run_id: string | null;
+  validation_analysis_run_id: string | null;
+  validation_status_snapshot: "CURRENT" | "OUTDATED" | "NOT_RUN" | null;
   ai_confidence_snapshot: number | string | null;
   proposal_snapshot: Record<string, unknown>;
   review_note: string | null;

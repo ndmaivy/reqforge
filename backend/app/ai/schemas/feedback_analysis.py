@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ai.schemas.confidence import ConfidenceScore
+
 
 class FeedbackResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -21,7 +23,7 @@ class CandidateNeed(BaseModel):
     description: str = Field(min_length=1)
     source_feedback_ids: list[UUID] = Field(min_length=1)
     matched_existing_need_id: UUID | None = None
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence: ConfidenceScore | None
 
 
 class FeedbackAnalysisOutput(BaseModel):

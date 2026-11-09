@@ -184,8 +184,64 @@ Các tính năng của hệ thống được xác định gồm:
 - **Ví dụ:** Requirement quy định xuất Excel trong khi feedback nguồn chỉ yêu cầu tải báo cáo.
 
 ## Analysis Run
+
 - **Định nghĩa:** Một lần hệ thống thực hiện tác vụ phân tích bằng AI và lưu lại thông tin về quá trình cũng như kết quả phân tích.
 - **Ví dụ:** Phân tích 100 feedback và xác định được 8 User Needs.
+
+### Validation currency and evidence snapshots
+
+- Requirement Validation stores its exact input in `AnalysisRun.input_snapshot.context`.
+  New runs also store a versioned SHA-256 `requirement_content_fingerprint` over
+  `title`, `description`, and `type`, plus `validation_context_captured_at`.
+- CURRENT means the latest completed run evaluated the current Requirement content.
+  Status, reviewer, confidence, and `updated_at` do not change content identity.
+  Reopen explicitly starts a new review cycle and requires a validation captured after Reopen.
+- Legacy runs are checked against their complete Requirement context without rewriting them.
+  Missing/incomplete context or an invalid fingerprint is treated conservatively as OUTDATED.
+- Edit and Approve lock and reload the same Requirement row until transaction commit;
+  approval checks currency while holding that lock. Validation publishes its issues and
+  completed run under the same row lock, acquired only after the AI call finishes.
+  SQLite tests cover stale-session ordering;
+  actual PostgreSQL lock contention requires separate integration verification.
+- Validation evidence content and historical status are read from the selected run's
+  `grouping_evidence` / `validation_evidence_candidates` snapshots, never from live Feedback.
+  Legacy missing content/status is exposed as unavailable/null. A run's two evidence origins
+  remain separate, and existing Review Decision Events and Baseline snapshots are not rewritten.
+
+### Exclusive Feedback Analysis and Requirement Generation inputs
+
+- Enqueue transactions serialize on a Project row with PostgreSQL `FOR NO KEY UPDATE`.
+  This lock is compatible with foreign-key inserts performed by analysis workers.
+- PENDING/RUNNING run input IDs are durable reservations. A different request cannot
+  reserve overlapping inputs. Same-key replays return the original run, including FAILED runs.
+  Automatic retries retain their reservation; a new key may retry after terminal failure.
+- Enqueue and execution lock input rows in UUID order and recheck eligibility.
+  Only NEW Feedback and CONFIRMED Needs without any Requirement link are eligible.
+  An archived Project or invalidated input fails before calling the provider.
+- Worker input locks remain held through provider execution and artifact commit/rollback.
+  Feedback edit/archive/delete and Requirement source-link creation coordinate on these rows.
+  These operations may wait for an in-flight analysis. No new lifecycle status or table is added.
+- A single generation can still produce multiple Requirements from a Need; the guard prevents
+  repeated generation across requests/runs rather than imposing a one-to-one relationship.
+
+### Sequential Human Review transactions
+
+- Confirm/Reject Need and Approve/Reject/Reopen Requirement acquire `FOR UPDATE` on
+  their subject and use `populate_existing` before checking eligibility or taking snapshots.
+  Competing writes (Need Edit/Delete, Requirement Edit/Archive) use the same subject lock.
+- Each successful transition inserts exactly one ReviewDecisionEvent and commits it with
+  the entity update. Invalid transitions write no event; failures roll back both changes.
+  Review snapshots and validation provenance are read while the subject lock is held.
+- Review transactions lock one subject only. Related Project, Need, Feedback, AnalysisRun,
+  and history reads do not add parent/child row locks; event foreign keys take normal key-share
+  locks. Review makes no AI/network calls. This avoids reversing the existing Analysis/
+  Generation input lock order; AUD-002's worker input locks remain unchanged.
+- After waiting, a transition may succeed only if legal for the freshly loaded state.
+  For example Approve followed by Reopen is valid, while a second Approve or Confirm conflicts.
+  Reopen still requires revalidation before the next Approve. No lifecycle rules are relaxed.
+- PostgreSQL concurrency tests use separate reviewers/sessions, Events/Queue and
+  `pg_blocking_pids()` to verify contention and release on commit/rollback. SQLite covers stale
+  identity-map reloads but does not provide PostgreSQL row-lock guarantees.
 
 
 ---
@@ -440,3 +496,44 @@ Update System Design
  ↓
 Next Iteration
 ```
+
+## AUD-004 — Durable multi-process AI workers
+
+Each FastAPI process starts one analysis worker. Workers may poll the same run IDs;
+ownership is acquired by a conditional PostgreSQL `UPDATE ... RETURNING` from
+`PENDING` to `RUNNING`, committed before calling the provider. Only eligible,
+due runs below `max_attempts` can be claimed. The existing incrementing
+`attempt_count` acts as a fencing token; no additional table or migration is needed.
+
+`ANALYSIS_STALE_SECONDS` is the lease duration (default 300 seconds). Heartbeats use
+independent short transactions every `min(lease / 3, 30)` seconds. PostgreSQL server
+time determines expiry. An expired owner cannot renew, publish or record failure.
+Loss of ownership cancels the active attempt and rolls back its tentative changes.
+
+Recovery runs at startup and periodically, independently of the provider call.
+It locks at most 100 stale/exhausted runs in UUID order using
+`FOR NO KEY UPDATE SKIP LOCKED`. This lock is compatible with artifact foreign-key
+`KEY SHARE` locks. A stale run becomes `PENDING` for another attempt, or `FAILED`
+at the attempt limit. Ordinary provider failures retain exponential retry backoff.
+Terminal runs release AUD-002 input reservations without deleting the run.
+
+Artifact creation, issue reconciliation, context/output snapshots and the final
+ownership-checked `COMPLETED` update share one transaction. Run JSON is staged in
+memory until publication so intermediate ORM flushes do not lock the run and block
+heartbeats or reclaim. Failure of the final fence rolls back all tentative writes.
+No run row lock spans network I/O. Existing sorted input locks from AUD-002 remain
+necessary for eligibility; validation takes its Requirement publication lock after
+the provider response. Recovery/heartbeat never take domain input locks, avoiding
+a reverse lock order with Human Review.
+
+This guarantees fenced database publication, not exactly-once external AI calls.
+A crash after the provider responds but before database commit can require another
+paid provider call. Database connection stalls, exhausted pools or event-loop stalls
+can prevent timely renewal; fencing still rejects an expired owner's publication.
+
+Deployment must stop all old worker processes before starting this version: older
+binaries do not enforce fencing. Keep the same lease setting across processes and
+allow pool capacity for active transactions plus heartbeat/recovery connections.
+Verify crash/restart scenarios on disposable PostgreSQL before production rollout.
+SQLite exercises conditional claim/fencing semantics; PostgreSQL tests establish
+real row-lock contention, multi-session recovery and subprocess crash behavior.

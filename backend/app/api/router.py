@@ -17,6 +17,9 @@ from app.modules.reports.router import project_router as project_reports_router
 from app.modules.reports.router import router as reports_router
 from app.modules.requirements.router import project_router as project_requirements_router
 from app.modules.requirements.router import router as requirements_router
+from app.modules.review_decisions.statistics_router import (
+    project_router as review_statistics_router,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth_router)
@@ -30,6 +33,7 @@ api_router.include_router(needs_analytics_router)
 api_router.include_router(needs_router)
 api_router.include_router(project_requirements_router)
 api_router.include_router(requirements_router)
+api_router.include_router(review_statistics_router)
 api_router.include_router(project_reports_router)
 api_router.include_router(reports_router)
 api_router.include_router(project_analysis_router)

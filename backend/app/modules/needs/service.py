@@ -18,6 +18,7 @@ from app.db.models import (
     Feedback,
     FeedbackNeedLink,
     NeedRequirementLink,
+    ReviewDecisionEvent,
     UserNeed,
     UserNeedEvidenceReview,
 )
@@ -49,8 +50,9 @@ class UserNeedService:
         project_id: UUID | None = None,
         user_id: UUID | None = None,
         minimum_role: ProjectRole = ProjectRole.VIEWER,
+        for_update: bool = False,
     ) -> UserNeed:
-        need = self.repository.get(need_id, with_evidence)
+        need = self.repository.get(need_id, with_evidence, for_update)
         if need is None or (project_id is not None and need.project_id != project_id):
             raise NeedNotFound("User need not found")
         if user_id is not None:
@@ -124,8 +126,9 @@ class UserNeedService:
         )
         reviews = dict(
             self.session.execute(
-                select(UserNeedEvidenceReview.need_id, UserNeedEvidenceReview.last_reviewed_at)
-                .where(
+                select(
+                    UserNeedEvidenceReview.need_id, UserNeedEvidenceReview.last_reviewed_at
+                ).where(
                     UserNeedEvidenceReview.user_id == user_id,
                     UserNeedEvidenceReview.need_id.in_(need_ids),
                 )
@@ -140,19 +143,28 @@ class UserNeedService:
             if reviewed_at is None:
                 need.new_evidence_count = count
             else:
-                new_count = self.session.scalar(
-                    select(func.count()).select_from(FeedbackNeedLink).where(
-                        FeedbackNeedLink.need_id == need.id,
-                        FeedbackNeedLink.created_at > reviewed_at,
+                new_count = (
+                    self.session.scalar(
+                        select(func.count())
+                        .select_from(FeedbackNeedLink)
+                        .where(
+                            FeedbackNeedLink.need_id == need.id,
+                            FeedbackNeedLink.created_at > reviewed_at,
+                        )
                     )
-                ) or 0
+                    or 0
+                )
                 need.new_evidence_count = int(new_count)
 
     def update(
         self, project_id: UUID, need_id: UUID, payload: UserNeedUpdate, user_id: UUID
     ) -> UserNeed:
         need = self.get(
-            need_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            need_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if need.status is not UserNeedStatus.CANDIDATE:
             raise InvalidStateTransition("Only candidate user needs can be edited")
@@ -164,7 +176,11 @@ class UserNeedService:
 
     def confirm(self, project_id: UUID, need_id: UUID, user_id: UUID) -> UserNeed:
         need = self.get(
-            need_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            need_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if need.status is not UserNeedStatus.CANDIDATE:
             raise InvalidStateTransition("Only candidate user needs can be confirmed")
@@ -191,7 +207,11 @@ class UserNeedService:
 
     def reject(self, project_id: UUID, need_id: UUID, user_id: UUID) -> UserNeed:
         need = self.get(
-            need_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            need_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if need.status is not UserNeedStatus.CANDIDATE:
             raise InvalidStateTransition("Only candidate user needs can be rejected")
@@ -218,12 +238,27 @@ class UserNeedService:
 
     def delete(self, project_id: UUID, need_id: UUID, user_id: UUID) -> None:
         need = self.get(
-            need_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            need_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if need.requirement_links:
             raise InvalidStateTransition(
                 "Cannot delete a user need that is linked to a requirement"
             )
+        has_review_history = self.session.scalar(
+            select(ReviewDecisionEvent.id)
+            .where(
+                ReviewDecisionEvent.project_id == need.project_id,
+                ReviewDecisionEvent.subject_type == ReviewSubjectType.USER_NEED,
+                ReviewDecisionEvent.subject_id == need.id,
+            )
+            .limit(1)
+        )
+        if has_review_history is not None:
+            raise InvalidStateTransition("Cannot hard-delete a user need with review history")
         self.session.execute(delete(FeedbackNeedLink).where(FeedbackNeedLink.need_id == need.id))
         self.session.delete(need)
         self.session.commit()

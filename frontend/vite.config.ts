@@ -30,6 +30,17 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // All screens share the icon set. Avoid one tiny request per shared icon
+        // after introducing page-level dynamic imports.
+        manualChunks(id) {
+          if (id.includes('/node_modules/lucide-react/')) return 'icons'
+        },
+      },
+    },
+  },
 
   // File types to support raw imports. Never add .css, .tsx, or .ts files to this.
   assetsInclude: ['**/*.svg', '**/*.csv'],

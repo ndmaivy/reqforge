@@ -7,16 +7,24 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 
-from sqlalchemy import text
-
 from app.core.config import Settings
 from app.db.base import Base
+from app.db.session import create_db_engine
 from app.main import create_app
+from tests.postgres_safety import (
+    CLEANUP_ENV,
+    authorize_cleanup_target,
+    cleanup_disposable_api_database,
+    migration_head,
+)
 
 
 @pytest.fixture
 def raw_client(tmp_path):
     test_database_url = os.getenv("TEST_DATABASE_URL")
+    confirmation = os.getenv(CLEANUP_ENV)
+    if test_database_url:
+        authorize_cleanup_target(test_database_url, confirmation)
     database_path = tmp_path / "reqforge-test.db"
     settings = Settings(
         database_url=test_database_url or f"sqlite+pysqlite:///{database_path}",
@@ -27,14 +35,25 @@ def raw_client(tmp_path):
         analysis_worker_poll_seconds=0.05,
         analysis_max_attempts=1,
     )
+    # Finish schema validation/cleanup before lifespan starts the Analysis Worker.
+    setup_engine = create_db_engine(settings.database_url)
+    try:
+        if test_database_url:
+            with setup_engine.begin() as connection:
+                cleanup_disposable_api_database(
+                    connection,
+                    database_url=settings.database_url,
+                    confirmation=confirmation,
+                    expected_revision=migration_head(),
+                    metadata=Base.metadata,
+                )
+        else:
+            Base.metadata.create_all(setup_engine)
+    finally:
+        setup_engine.dispose()
+
     app = create_app(settings)
     with TestClient(app) as test_client:
-        if test_database_url:
-            table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.tables.values())
-            with app.state.engine.begin() as connection:
-                connection.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
-        else:
-            Base.metadata.create_all(app.state.engine)
         yield test_client
 
 

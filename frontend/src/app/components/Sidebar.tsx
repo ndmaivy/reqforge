@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from "react";
+import { Link } from "react-router";
+import { projectPath } from "../../utils/routing";
 import {
   LayoutDashboard, MessageSquare, Users, FileText, BarChart3, ClipboardCheck,
   ChevronDown, FolderOpen, Settings, HelpCircle,
@@ -18,11 +20,10 @@ const HOVER_BG = "#F8FAFC";
 
 // ---- Global sidebar (Projects page) ----
 interface GlobalSidebarProps {
-  onGoToProjects: () => void;
   user: AuthUser;
 }
 
-export function GlobalSidebar({ onGoToProjects, user }: GlobalSidebarProps) {
+export function GlobalSidebar({ user }: GlobalSidebarProps) {
   const { tr } = useLanguage();
   return (
     <aside
@@ -33,7 +34,7 @@ export function GlobalSidebar({ onGoToProjects, user }: GlobalSidebarProps) {
 
       <nav className="flex-1 px-3 py-4 space-y-0.5">
         <SectionLabel>{tr.nav.navigation}</SectionLabel>
-        <NavBtn icon={FolderOpen} label={tr.nav.allProjects} active onClick={onGoToProjects} />
+        <NavBtn icon={FolderOpen} label={tr.nav.allProjects} active to="/dashboard" />
         <p className="px-2 py-2 text-[11px] text-slate-400">{tr.nav.helpDocs}: {tr.common.notAvailable}</p>
       </nav>
 
@@ -46,10 +47,7 @@ export function GlobalSidebar({ onGoToProjects, user }: GlobalSidebarProps) {
 interface WorkspaceSidebarProps {
   project: Project;
   allProjects: Project[];
-  onSwitchProject: (p: Project) => void;
   activeScreen: Screen;
-  onNavigate: (screen: Screen) => void;
-  onBackToProjects: () => void;
   feedbackCount: number;
   needsCount: number;
   openIssues: number;
@@ -57,7 +55,7 @@ interface WorkspaceSidebarProps {
 }
 
 export function Sidebar({
-  project, allProjects, onSwitchProject, activeScreen, onNavigate, onBackToProjects,
+  project, allProjects, activeScreen,
   feedbackCount, needsCount, openIssues, user,
 }: WorkspaceSidebarProps) {
   const { tr } = useLanguage();
@@ -167,9 +165,10 @@ export function Sidebar({
                 <Check size={11} style={{ color: "#1E3A8A" }} />
               </div>
               {otherProjects.map((p) => (
-                <button
+                <Link
                   key={p.id}
-                  onClick={() => { onSwitchProject(p); setSwitcherOpen(false); setSwitcherSearch(""); }}
+                  to={projectPath(p.id, activeScreen)}
+                  onClick={() => { setSwitcherOpen(false); setSwitcherSearch(""); }}
                   className="w-full flex items-center gap-2 px-3 py-2 transition-colors hover:bg-gray-50"
                 >
                   <div
@@ -181,20 +180,21 @@ export function Sidebar({
                   <span className="flex-1 text-left line-clamp-1" style={{ fontSize: "12px", color: "var(--foreground)" }}>
                     {p.name}
                   </span>
-                </button>
+                </Link>
               ))}
               {otherProjects.length === 0 && switcherSearch && (
                 <p className="px-3 py-2.5" style={{ fontSize: "12px", color: "#94A3B8" }}>No projects found</p>
               )}
             </div>
             <div className="border-t" style={{ borderColor: "var(--border)" }}>
-              <button
-                onClick={() => { onBackToProjects(); setSwitcherOpen(false); }}
+              <Link
+                to="/dashboard"
+                onClick={() => setSwitcherOpen(false)}
                 className="w-full flex items-center gap-2 px-3 py-2.5 transition-colors hover:bg-gray-50"
                 style={{ fontSize: "12px", color: "#1E3A8A", fontWeight: 500 }}
               >
                 <ArrowUpRight size={12} /> {tr.nav.allProjects}
-              </button>
+              </Link>
             </div>
           </div>
         )}
@@ -213,7 +213,7 @@ export function Sidebar({
               label={label}
               active={active}
               badge={badge}
-              onClick={() => onNavigate(id)}
+              to={projectPath(project.id, id)}
             />
           );
         })}
@@ -260,23 +260,24 @@ interface NavBtnProps {
   label: string;
   active?: boolean;
   badge?: number;
-  onClick: () => void;
+  to: string;
 }
 
-function NavBtn({ icon: Icon, label, active = false, badge, onClick }: NavBtnProps) {
+function NavBtn({ icon: Icon, label, active = false, badge, to }: NavBtnProps) {
   return (
-    <button
-      onClick={onClick}
+    <Link
+      to={to}
+      aria-current={active ? "page" : undefined}
       className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl transition-colors"
       style={{
         background: active ? ACTIVE_BG : "transparent",
         color: active ? ACTIVE_TEXT : INACTIVE_TEXT,
       }}
       onMouseEnter={(e) => {
-        if (!active) (e.currentTarget as HTMLButtonElement).style.background = HOVER_BG;
+        if (!active) e.currentTarget.style.background = HOVER_BG;
       }}
       onMouseLeave={(e) => {
-        if (!active) (e.currentTarget as HTMLButtonElement).style.background = "transparent";
+        if (!active) e.currentTarget.style.background = "transparent";
       }}
     >
       <div className="flex items-center gap-2.5">
@@ -297,7 +298,7 @@ function NavBtn({ icon: Icon, label, active = false, badge, onClick }: NavBtnPro
           {badge}
         </span>
       )}
-    </button>
+    </Link>
   );
 }
 

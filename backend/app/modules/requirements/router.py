@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user, get_session
 from app.api.schemas import DataResponse, ListResponse, PageMeta
 from app.core.exceptions import InvalidStateTransition, RequirementIssueNotFound
-from app.db.models import Project, RequirementIssue, User
+from app.db.models import AnalysisRun, Project, RequirementIssue, User
 from app.db.models.enums import (
     IssueStatus,
     RequirementStatus,
@@ -32,6 +32,7 @@ from app.modules.requirements.schemas import (
     RequirementValidationEvidenceResponse,
 )
 from app.modules.requirements.service import RequirementService
+from app.modules.requirements.validation_snapshot import evidence_snapshot
 from app.modules.review_decisions.schemas import ReviewDecisionEventResponse
 from app.modules.review_decisions.service import ReviewDecisionService
 
@@ -104,6 +105,7 @@ def get_requirement(
         user_id=current_user.id,
     )
     outdated, run_id = service.validation_state(requirement)
+    validation_run = session.get(AnalysisRun, run_id) if run_id else None
     data = RequirementResponse.model_validate(requirement).model_dump()
     needs = [
         NeedEvidence.model_validate(link.need, from_attributes=True)
@@ -118,11 +120,10 @@ def get_requirement(
             retrieval_score=link.retrieval_score,
             validation_relation=link.validation_relation,
             validation_rationale=link.validation_rationale,
-            feedback_status=feedback.status,
-            feedback_content=feedback.content,
+            **evidence_snapshot(validation_run, link),
         )
-        for link, feedback in service.repository.latest_validation_evidence(
-            project_id, requirement.id
+        for link in service.repository.validation_evidence_for_run(
+            requirement.id, validation_run
         )
     ]
     return DataResponse(

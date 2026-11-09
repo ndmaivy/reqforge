@@ -13,6 +13,7 @@ import {
 import type { Baseline, BaselineSummary, ProjectReport } from "../../types/report";
 import { getErrorMessage } from "../../services/api";
 import { useLanguage } from "../i18n/LanguageContext";
+import { ReviewDecisionStatistics } from "./ReviewDecisionStatistics";
 
 interface ReportsProps {
   projectId: string;
@@ -281,6 +282,9 @@ export function Reports({ projectId }: ReportsProps) {
           <h2 style={{ color: "#0F172A", fontSize: "15px", fontWeight: 700 }}>{tr.reports.baselineHistory}</h2>
           {baselines.length === 0 ? <p className="mt-3" style={{ color: "#64748B", fontSize: "12.5px" }}>{tr.reports.noBaselines}</p> : <div className="mt-3 space-y-2">{baselines.map((baseline) => <button key={baseline.id} onClick={() => void openBaseline(baseline.id)} className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left hover:bg-slate-50" style={{ borderColor: baseline.id === selectedBaseline?.id ? "#93C5FD" : "#E2E8F0" }}><span><span className="block" style={{ color: "#1E3A8A", fontSize: "12.5px", fontWeight: 650 }}>V{baseline.version} · {baseline.name}</span><span className="block" style={{ color: "#64748B", fontSize: "11px" }}>{baseline.notes || tr.reports.noNotes}</span></span><span style={{ color: "#64748B", fontSize: "11.5px" }}>{openingBaseline === baseline.id ? tr.reports.loading : formatDate(baseline.created_at, locale)}</span></button>)}</div>}
         </section>
+      </div>
+      <div className="mx-auto mt-5 max-w-6xl">
+        <ReviewDecisionStatistics projectId={projectId} />
       </div>
     </main>
   );

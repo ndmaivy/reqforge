@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Sparkles, CheckCircle, XCircle, Edit3, X, MessageSquare, ChevronDown, FileText, Loader, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router";
+import { needPath, projectPath, requirementPath } from "../../utils/routing";
+import { getConfidenceDisplay } from "../../utils/confidence";
+import { ApiError } from "../../services/api";
+import { RouteState } from "./RouteState";
 import type { NeedStatus, ConfidenceLevel, Requirement } from "../data/mockData";
 import type {
   FeedbackEvidenceDto,
@@ -197,7 +202,7 @@ function NeedDetail({ need, detail, detailLoading, detailError, actionBusy, requ
                 <div key={r.id} className="flex items-center gap-2 px-3 py-2 rounded-md" style={{ background: "#F0FDF4", border: "1px solid #BBF7D0" }}>
                   <FileText size={11} style={{ color: "#059669", flexShrink: 0 }} />
                   <span style={{ fontSize: "11.5px", fontFamily: "var(--font-mono)", fontWeight: 600, color: "#059669" }}>{r.id}</span>
-                  <span style={{ fontSize: "11.5px", color: "#15803D" }} className="line-clamp-1">{r.title}</span>
+                  <Link to={requirementPath(projectId, r.id)} style={{ fontSize: "11.5px", color: "#15803D" }} className="line-clamp-1">{r.title}</Link>
                 </div>
               ))}
             </div>
@@ -276,8 +281,8 @@ interface UserNeedsProps {
   onRejectNeed: (needId: string) => Promise<UserNeedViewModel>;
   onMarkEvidenceReviewed: (needId: string) => Promise<void>;
   onDeleteNeed: (needId: string) => Promise<void>;
-  destinationNeedId?: string | null;
-  onDestinationHandled?: () => void;
+  routeNeedId: string | null;
+  onSelectNeed: (id: string | null) => void;
   onSearchNeeds?: (query: string) => Promise<void>;
   readOnly?: boolean;
 }
@@ -295,8 +300,8 @@ export function UserNeeds({
   onRejectNeed,
   onMarkEvidenceReviewed,
   onDeleteNeed,
-  destinationNeedId,
-  onDestinationHandled,
+  routeNeedId,
+  onSelectNeed,
   onSearchNeeds,
   readOnly = false,
 }: UserNeedsProps) {
@@ -304,7 +309,7 @@ export function UserNeeds({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>(tr.userNeeds.allStatuses);
   const [confFilter, setConfFilter] = useState<string>(tr.userNeeds.allConfidence);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedId = routeNeedId;
   const [detail, setDetail] = useState<UserNeedDetailDto | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -316,23 +321,41 @@ export function UserNeeds({
   const [reviewHistoryRefreshToken, setReviewHistoryRefreshToken] = useState(0);
   const detailRequestId = useRef(0);
 
-  const selected = selectedId ? needs.find((need) => need.id === selectedId) ?? null : null;
+  const detailConfidence = getConfidenceDisplay(detail?.confidence);
+  const detailNeed: UserNeedViewModel | null = detail ? {
+    id: detail.id, projectId: detail.project_id, title: detail.title, description: detail.description,
+    status: detail.status === "CONFIRMED" ? "Confirmed" : detail.status === "REJECTED" ? "Rejected" : "Candidate",
+    confidence: detailConfidence.level, confidenceScore: detailConfidence.score,
+    feedbackIds: detail.supporting_feedback.map((item) => item.id), evidenceCount: detail.evidence_count,
+    newEvidenceCount: detail.supporting_feedback.filter((item) => item.is_new).length,
+    latestEvidenceAt: detail.latest_evidence_at, requirementCount: detail.requirement_count,
+  } : null;
+  const selected = selectedId ? needs.find((need) => need.id === selectedId) ?? (detailNeed?.id === selectedId ? detailNeed : null) : null;
 
   useEffect(() => {
-    if (!destinationNeedId || !needs.some((need) => need.id === destinationNeedId)) return;
-    setSelectedId(destinationNeedId);
-    setNavigationHighlightId(destinationNeedId);
-    window.setTimeout(() => document.getElementById(`user-need-${destinationNeedId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
-    void loadDetail(destinationNeedId);
-    window.setTimeout(() => setNavigationHighlightId(null), 3500);
-    onDestinationHandled?.();
-  }, [destinationNeedId, needs]);
+    detailRequestId.current += 1;
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
+    setShowSourceFeedback(false);
+    if (!routeNeedId) return;
+    setNavigationHighlightId(routeNeedId);
+    void loadDetail(routeNeedId);
+    const scrollTimer = window.setTimeout(() => document.getElementById(`user-need-${routeNeedId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+    const highlightTimer = window.setTimeout(() => setNavigationHighlightId(null), 3500);
+    return () => { detailRequestId.current += 1; window.clearTimeout(scrollTimer); window.clearTimeout(highlightTimer); };
+  }, [routeNeedId]);
 
   useEffect(() => {
     if (!onSearchNeeds) return;
     const timer = window.setTimeout(() => void onSearchNeeds(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search, onSearchNeeds]);
+
+  useEffect(() => {
+    if (!routeNeedId || !selected) return;
+    document.getElementById(`user-need-${routeNeedId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [routeNeedId, selected?.id]);
 
   const loadDetail = async (needId: string): Promise<void> => {
     const requestId = detailRequestId.current + 1;
@@ -344,7 +367,7 @@ export function UserNeeds({
       if (detailRequestId.current === requestId) setDetail(loaded);
     } catch (error) {
       if (detailRequestId.current === requestId) {
-        setDetailError(getErrorMessage(error, "Không thể tải chi tiết nhu cầu người dùng."));
+        setDetailError(error instanceof ApiError && [403, 404, 422].includes(error.status ?? 0) ? tr.routing.unavailable : tr.routing.detailError);
       }
     } finally {
       if (detailRequestId.current === requestId) setDetailLoading(false);
@@ -352,17 +375,7 @@ export function UserNeeds({
   };
 
   const selectNeed = (needId: string): void => {
-    if (selectedId === needId) {
-      detailRequestId.current += 1;
-      setSelectedId(null);
-      setDetail(null);
-      setDetailError(null);
-      setDetailLoading(false);
-      return;
-    }
-    setSelectedId(needId);
-    setDetail(null);
-    void loadDetail(needId);
+    onSelectNeed(selectedId === needId ? null : needId);
   };
 
   const confirm = async (needId: string): Promise<boolean> => {
@@ -441,6 +454,9 @@ export function UserNeeds({
 
   const confirmed = needs.filter((n) => n.status === "Confirmed").length;
   const candidate = needs.filter((n) => n.status === "Candidate").length;
+
+  if (routeNeedId && detailError) return <RouteState message={detailError} onRetry={() => void loadDetail(routeNeedId)} backTo={projectPath(projectId, "user-needs")} />;
+  if (routeNeedId && !selected) return <RouteState loading />;
 
   return (
     <div className="flex flex-1 overflow-hidden">
@@ -523,7 +539,7 @@ export function UserNeeds({
                         <span style={{ fontSize: "11.5px", fontWeight: 600, color: cc.color }}>{tr.userNeeds.confidence}: {confidenceLabel(need.confidence, tr)}</span>
                       </div>
                     </div>
-                    <h3 style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--foreground)", marginBottom: "5px", lineHeight: 1.3 }}>{need.title}</h3>
+                    <h3 style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--foreground)", marginBottom: "5px", lineHeight: 1.3 }}><Link to={needPath(projectId, need.id)} onClick={(event) => event.stopPropagation()}>{need.title}</Link></h3>
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="flex items-center gap-1.5 whitespace-nowrap" style={{ fontSize: "11.5px", color: "#64748B" }}><MessageSquare size={11} style={{ color: "#94A3B8" }} /> {fbCount} {tr.userNeeds.sourceFeedbackCountLabel}</span>
@@ -560,13 +576,14 @@ export function UserNeeds({
 
       {selected && (
         <NeedDetail
+          key={selected.id}
           need={selected}
           detail={detail?.id === selected.id ? detail : null}
           detailLoading={detailLoading}
           detailError={detailError}
           actionBusy={actionNeedId === selected.id}
           requirements={requirements}
-          onClose={() => { detailRequestId.current += 1; setSelectedId(null); setDetail(null); setDetailError(null); setDetailLoading(false); }}
+          onClose={() => onSelectNeed(null)}
           onRetryDetail={() => loadDetail(selected.id)}
           onConfirm={() => confirm(selected.id)}
           onReject={() => reject(selected.id)}
@@ -584,7 +601,7 @@ export function UserNeeds({
           onClose={() => setShowSourceFeedback(false)}
         />
       )}
-      {deleteTarget && <ConfirmDialog title={tr.userNeeds.deleteTitle} message={tr.userNeeds.deleteMessage} confirmLabel={tr.common.delete} confirmDanger onCancel={() => setDeleteTarget(null)} onConfirm={() => { void onDeleteNeed(deleteTarget.id).then(() => { setDeleteTarget(null); if (selectedId === deleteTarget.id) setSelectedId(null); }).catch((error) => toast.error(getErrorMessage(error, tr.userNeeds.deleteError))); }} />}
+      {deleteTarget && <ConfirmDialog title={tr.userNeeds.deleteTitle} message={tr.userNeeds.deleteMessage} confirmLabel={tr.common.delete} confirmDanger onCancel={() => setDeleteTarget(null)} onConfirm={() => { void onDeleteNeed(deleteTarget.id).then(() => { setDeleteTarget(null); if (selectedId === deleteTarget.id) onSelectNeed(null); }).catch((error) => toast.error(getErrorMessage(error, tr.userNeeds.deleteError))); }} />}
     </div>
   );
 }

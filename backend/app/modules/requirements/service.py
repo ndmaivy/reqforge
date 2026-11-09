@@ -14,7 +14,7 @@ from app.core.exceptions import (
     RequirementIssueNotFound,
     RequirementNotFound,
 )
-from app.db.models import NeedRequirementLink, Requirement, UserNeed
+from app.db.models import AnalysisRun, NeedRequirementLink, Requirement, UserNeed
 from app.db.models.enums import (
     GeneratedByType,
     IssueSeverity,
@@ -34,6 +34,7 @@ from app.modules.requirements.schemas import (
     RequirementCreate,
     RequirementUpdate,
 )
+from app.modules.requirements.validation_snapshot import validation_is_current
 from app.modules.review_decisions.service import ReviewDecisionService, snapshot_requirement
 
 
@@ -100,7 +101,15 @@ class RequirementService:
         unique_ids = list(dict.fromkeys(need_ids))
         if not unique_ids:
             return []
-        needs = list(self.session.scalars(select(UserNeed).where(UserNeed.id.in_(unique_ids))))
+        needs = list(
+            self.session.scalars(
+                select(UserNeed)
+                .where(UserNeed.id.in_(unique_ids))
+                .order_by(UserNeed.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
         if len(needs) != len(unique_ids):
             raise NeedNotFound("One or more user needs were not found")
         if any(need.project_id != project_id for need in needs):
@@ -118,8 +127,9 @@ class RequirementService:
         project_id: UUID | None = None,
         user_id: UUID | None = None,
         minimum_role: ProjectRole = ProjectRole.VIEWER,
+        for_update: bool = False,
     ) -> Requirement:
-        requirement = self.repository.get(requirement_id, with_traceability)
+        requirement = self.repository.get(requirement_id, with_traceability, for_update)
         if requirement is None or (project_id is not None and requirement.project_id != project_id):
             raise RequirementNotFound("Requirement not found")
         if user_id is not None:
@@ -156,6 +166,7 @@ class RequirementService:
             project_id=project_id,
             user_id=user_id,
             minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if requirement.status not in {RequirementStatus.DRAFT, RequirementStatus.NEEDS_REVIEW}:
             raise InvalidStateTransition("Only draft or review requirements can be edited")
@@ -172,10 +183,18 @@ class RequirementService:
             project_id=project_id,
             user_id=user_id,
             minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if requirement.status is not RequirementStatus.APPROVED:
             raise InvalidStateTransition("Only approved requirements can be reopened")
         proposal_snapshot = snapshot_requirement(requirement)
+        approved_event = ReviewDecisionService.latest_decision_for_subject(
+            self.session,
+            project_id=requirement.project_id,
+            subject_type=ReviewSubjectType.REQUIREMENT,
+            subject_id=requirement.id,
+            decision=ReviewDecision.APPROVED,
+        )
         previous_status = requirement.status.value
         requirement.status = RequirementStatus.NEEDS_REVIEW
         requirement.updated_at = datetime.now(UTC)
@@ -195,6 +214,12 @@ class RequirementService:
             source_analysis_run_id=requirement.source_analysis_run_id,
             ai_confidence_snapshot=requirement.confidence,
             proposal_snapshot=proposal_snapshot,
+            validation_analysis_run_id=(
+                approved_event.validation_analysis_run_id if approved_event else None
+            ),
+            validation_status_snapshot=(
+                approved_event.validation_status_snapshot if approved_event else None
+            ),
         )
         self.session.commit()
         self.session.refresh(requirement)
@@ -207,8 +232,10 @@ class RequirementService:
         payload: RequirementApprovalRequest,
         user_id: UUID,
     ) -> Requirement:
-        requirement = self.get(requirement_id, True, project_id, user_id, ProjectRole.EDITOR)
-        outdated, _ = self.validation_state(requirement)
+        requirement = self.get(
+            requirement_id, True, project_id, user_id, ProjectRole.EDITOR, for_update=True
+        )
+        outdated, validation_run_id = self.validation_state(requirement)
         has_open_high = any(
             issue.status is IssueStatus.OPEN and issue.severity is IssueSeverity.HIGH
             for issue in requirement.issues
@@ -226,19 +253,38 @@ class RequirementService:
             user_id,
             ReviewDecision.APPROVED,
             payload.review_note,
+            validation_analysis_run_id=validation_run_id,
+            validation_status_snapshot="CURRENT",
         )
 
     def reject(self, project_id: UUID, requirement_id: UUID, user_id: UUID) -> Requirement:
         requirement = self.get(
-            requirement_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            requirement_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
+        )
+        outdated, validation_run_id = self.validation_state(requirement)
+        validation_status = (
+            "NOT_RUN" if validation_run_id is None else "OUTDATED" if outdated else "CURRENT"
         )
         return self._transition(
-            requirement, RequirementStatus.REJECTED, user_id, ReviewDecision.REJECTED
+            requirement,
+            RequirementStatus.REJECTED,
+            user_id,
+            ReviewDecision.REJECTED,
+            validation_analysis_run_id=validation_run_id,
+            validation_status_snapshot=validation_status,
         )
 
     def archive(self, project_id: UUID, requirement_id: UUID, user_id: UUID) -> Requirement:
         requirement = self.get(
-            requirement_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            requirement_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         if requirement.status is RequirementStatus.ARCHIVED:
             raise InvalidStateTransition("Requirement is already archived")
@@ -254,6 +300,8 @@ class RequirementService:
         user_id: UUID,
         decision: ReviewDecision,
         review_note: str | None = None,
+        validation_analysis_run_id: UUID | None = None,
+        validation_status_snapshot: str | None = None,
     ) -> Requirement:
         if requirement.status is not RequirementStatus.NEEDS_REVIEW:
             raise InvalidStateTransition(
@@ -276,6 +324,8 @@ class RequirementService:
             source_analysis_run_id=requirement.source_analysis_run_id,
             ai_confidence_snapshot=requirement.confidence,
             proposal_snapshot=proposal_snapshot,
+            validation_analysis_run_id=validation_analysis_run_id,
+            validation_status_snapshot=validation_status_snapshot,
             review_note=review_note,
         )
         self.session.commit()
@@ -311,12 +361,9 @@ class RequirementService:
 
     def validation_state(self, requirement: Requirement) -> tuple[bool, UUID | None]:
         run = self.repository.latest_validation_run(requirement.project_id, requirement.id)
-        if run is None or run.completed_at is None:
-            return True, None
-        updated_at = requirement.updated_at
-        completed_at = run.completed_at
-        if updated_at.tzinfo is None:
-            updated_at = updated_at.replace(tzinfo=UTC)
-        if completed_at.tzinfo is None:
-            completed_at = completed_at.replace(tzinfo=UTC)
-        return completed_at < updated_at, run.id
+        return not self.validation_is_current(requirement, run), run.id if run else None
+
+    def validation_is_current(self, requirement: Requirement, run: AnalysisRun | None) -> bool:
+        return validation_is_current(
+            requirement, run, self.repository.latest_reopened_at(requirement)
+        )
