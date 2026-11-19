@@ -537,3 +537,182 @@ allow pool capacity for active transactions plus heartbeat/recovery connections.
 Verify crash/restart scenarios on disposable PostgreSQL before production rollout.
 SQLite exercises conditional claim/fencing semantics; PostgreSQL tests establish
 real row-lock contention, multi-session recovery and subprocess crash behavior.
+
+## Gap 2A — Experimental Feedback → Need matching
+
+An offline matching library and synthetic Vietnamese evaluation now live in
+`backend/app/modules/analysis/need_matching/`. It compares grounded object/action/
+goal/context concepts plus a small lexical component, with explicit contradiction
+vetoes, review regions and stable UUID tie-breaking. It does not call the worker,
+write links, change confidence or replace Human Review. Runtime grouping is unchanged.
+See [Gap 2A design and evaluation](gap2a_matching_design.md) for the audited baseline,
+exact formula, experimental thresholds, metrics and decisions required before Gap 2B.
+
+## Gap 2B — Quantitative matching publication and BA grouping review
+
+Feedback Analysis now freezes eligible candidates and policy at enqueue, verifies LLM grouping
+against the Gap 2A engine and publishes links/new Candidates only when the policy permits it.
+Uncertain/disagreeing results persist in `feedback_matching_proposals` for separately authorized
+BA resolution, never masquerading as User Need Confirm/Reject or as NO_NEED. Publication remains
+inside AUD-004 fencing; snapshots and terminal matching resolutions are protected on PostgreSQL.
+Migration `20261109_0012` is additive and has no legacy backfill. The older Gap 2A paragraph above
+records the offline milestone; runtime integration is now documented in
+[Gap 2B contract and safety](gap2b_pipeline_integration.md).
+
+## Gap 2C — Matching review workspace
+
+The lazy-loaded matching review queue and proposal detail consume the Gap 2B API.
+Feedback analysis results use persisted `matching_summary`, rather than raw LLM
+candidate counts. Analysis history, Feedback and User Needs provide queue entry
+points; proposal deep links retain the source run/feedback filters.
+
+BA grouping review remains separate from lifecycle Confirm/Reject. Editors/owners
+of active projects can preview and submit LINK_EXISTING, CREATE_NEW or NO_NEED
+with a review note. Backend authorization, eligibility, vetoes and single-resolution
+guards remain authoritative. Matching snapshots, scores, algorithm/policy versions
+and AI confidence are displayed without recomputation. Uncertain network outcomes
+are reconciled with reads before another write is allowed. No new backend schema,
+threshold, migration or confidence semantics are introduced in this milestone.
+See [Gap 2C UI and manual verification](gap2c_matching_review.md).
+
+## Gap 6B — Requirement content versions
+
+`requirement_versions` stores immutable full content snapshots, sequential numbers,
+Human/AI/System attribution, original Generation provenance and legacy capture
+metadata. A Requirement remains one mutable working entity; version append shares
+its creation/edit transaction. Manual creates and fenced AI generation publish V1.
+Legacy has no migration backfill; the first real edit captures an explicitly labelled
+pre-edit anchor, then the edited version. Review capture can anchor legacy without
+claiming a historical author or original creation time.
+
+PATCH requires the content `If-Match` token returned by Requirement GET (`content_etag`
+in the response and ETag header). Missing/stale tokens return 428/412. Writers lock
+Requirement first, then read its latest version in a fresh statement after any wait;
+`MAX(version_number)+1` runs under that parent lock and a unique constraint. The
+existing editor/suggestion Save sends its captured token and preserves drafts on
+conflict. This is compatibility work, not the Gap 6C Version History UI.
+
+Validation reads live content/head in one SQL snapshot and records the exact version
+in new run input JSON. Currency still uses AUD-001's three-field fingerprint and
+Reopen barrier, not a version-number comparison. New Review events and Baseline
+snapshots record version bindings without rewriting their existing history. Gap 5
+statistics retain entity-based proposal identity. Migration `20261110_0013` follows
+`20261109_0012`; it is additive and guards nonempty history against downgrade.
+See [Gap 6B implementation and verification](gap6b_requirement_versioning_backend.md).
+
+### Gap 6C — Requirement content history frontend
+
+Requirement Detail includes a read-only paginated version history, API-backed
+field comparison and explicit legacy-capture labels. Query selectors preserve
+version/compare/page within the existing Requirement route. Review History displays
+its saved version binding independently of the current head. Editor and AI preview
+retain their original If-Match and draft on 412/428; viewing latest saved content
+is a separate read-only request and never silently rebases a draft. No backend,
+database schema or history mutation is introduced by this frontend milestone.
+See [Gap 6C implementation and integrated Manual E2E checklist](gap6c_requirement_versioning_frontend.md).
+
+
+## IMP-01 — Undo feedback import
+
+New CSV/XLSX imports create an immutable `feedback_import_batches` origin record and
+nullable `feedback.import_batch_id` in one transaction. Legacy feedback remains
+unassigned. The read API is project-scoped and paginated; Undo requires Editor/Owner
+on an active Project and explicit frontend confirmation of filename/count.
+
+Undo is all-or-nothing: a full Project `FOR UPDATE NOWAIT` gate precedes batch and
+sorted Feedback locks. Active AI runs are checked before waiting on Feedback;
+relational dependencies and saved JSON/text references across AI runs and downstream
+artifacts are checked again before deleting only the batch's original NEW feedback.
+Unknown historical inputs fail closed. The same transaction records UNDONE/actor/time;
+original UUID membership and import metadata survive. No evidence cascade or history
+rewrite is used. A PostgreSQL trigger protects batch origin and retained history.
+Migration `20261116_0014` follows `20261110_0013` and has no legacy backfill.
+See [IMP-01 contract, safety limitations and test checklist](imp01_feedback_import_undo.md).
+
+### IMP-02 — Read-only import detail
+
+Import history reuses IMP-01 batch metadata and Undo. A new Project-authorized,
+paginated GET `/feedback/import-batches/{batch_id}/feedback` pages the immutable UUID
+manifest in original file order, joining live Feedback only within that same batch and
+Project. Deleted/undone members retain their UUID with null content rather than
+fabricating an import-time snapshot. The frontend detail view distinguishes current
+Feedback values from retained import metadata, refreshes after Undo and discards
+stale responses/project caches. No schema, migration or Undo lifecycle change is used.
+See [IMP-02 contract and verification](imp02_import_history.md).
+
+### IMP-03 — Per-Feedback origin
+
+Authorized Feedback detail and single-record mutation responses expose a nullable
+read-only origin projection from existing schema 0014 fields. File attribution requires
+same-project ACTIVE batch and original UUID membership; import time comes from batch,
+not Feedback timestamps. Manifest ordinal is labelled accepted import order, not a
+physical file row. Audited creator/form markers distinguish manual/public entries;
+unknown legacy attribution remains unknown. The UI reuses IMP-02 batch detail and
+never fabricates original content or performs AI/business state changes. No schema or
+migration is added. See [IMP-03 provenance contract and tests](imp03_feedback_origin.md).
+
+### IMP-04 — Database-side date/file filters
+
+Feedback table filtering/paging now uses an authorized server query, with stable order
+and exact count. New recorded_from/recorded_before are aware inclusive/exclusive instant
+bounds derived from browser-local calendar days; valid imports use immutable batch
+created_at, other origins use Feedback.created_at. Legacy feedback_date bounds remain
+unchanged. Origin SQL matches IMP-03 including original JSON manifest membership.
+Import history adds date/name/state filters while reusing metadata/Undo. API-only
+recorded_at and ingestion_v1 filter marker avoid fake dates or unsupported old-server
+results; no database model/migration is added. Main filters persist as fb_* URL params,
+with request-generation/project-scope guards. See [IMP-04 implementation/tests](imp04_feedback_filters.md).
+
+### CON-01 — Read-only Feedback contradiction warnings
+
+A project-authorized read endpoint detects opposite requests within identical bounded
+object/action/context/goal scopes. It reuses Gap 2 normalization and phrase vocabulary,
+but has separate directive/polarity rules; matching VETO and Requirement Validation
+relations are not Feedback-pair verdicts. NEW and ANALYZED feedback are eligible;
+ARCHIVED feedback is excluded. Stable canonical UUID pairs are paginated without
+storing warnings, invoking AI or changing any business state or historical evidence.
+The inbox provides a VI/EN read-only modal, BA-review labels, side-by-side content,
+grounded explanations and links opening existing Feedback Detail. Unknown/compound
+language is deliberately skipped; absence of warnings is not evidence of consistency.
+No migration is required. See [CON-01 contract and limitations](con01_feedback_contradictions.md).
+
+### CON-02 — Safe BA review, Option A
+
+Canonical conflict cases maintain a review revision; separate append-only decision events
+snapshot both Feedback and verified origin. An explicit exclusion record does not change
+FeedbackStatus or delete Feedback. Only a NEW Feedback proven unused by dependency/FK and
+historical snapshot checks can be excluded; active AI or unverifiable history fails closed.
+NEEDS_CLARIFICATION excludes neither side and can be followed by a new reviewed decision.
+Project and Feedback NOWAIT locks, snapshot tokens and one transaction prevent conflicting
+BA decisions; new AI input uses the shared exclusion predicate and existing worker fencing.
+Historical AI inputs, evidence links, review decisions, versions and baselines are retained.
+Migration 0015 adds three tables with RESTRICT FKs, uniqueness/CHECK constraints and immutable
+event/exclusion triggers. No automatic downstream rejection/reopening, restoration, CON-03
+page or Option B is included. See [implementation and verification](con02_option_a_implementation.md).
+
+### CON-03: Read-only excluded Feedback management
+
+See [CON-03 implementation and verification](con03_excluded_feedback.md). Project-scoped
+GET list/detail APIs project existing CON-02 exclusions/events/cases without schema changes.
+The UI distinguishes immutable decision snapshots from live Feedback and reuses read-only
+pair history and Import Batch provenance. No restoration or eligibility policy changes.
+
+### CON-04: Final Option A contradiction policy
+
+[CON-04 policy](con04_feedback_contradiction_policy.md) documents pair-local decisions,
+Feedback-wide exclusion, review-only history exceptions, clarification without an AI hold,
+refusal rules and remaining multi-case UX limits. No runtime or schema changes.
+
+
+### FILE-01/02/03 — Document extraction and explicit import confirmation
+
+CSV/XLSX/DOCX/text-PDF use one preview → edit/drop → confirm flow. Preview performs
+bounded local parsing in a disposable process and writes no database rows. A signed,
+15-minute user/project-bound token binds the original candidate digest; confirmation
+revalidates edits, locks Project and atomically creates one batch plus Feedback.
+Unique preview IDs make retries return the original receipt, never recreate undone
+Feedback. Nullable batch `source_snapshot` retains selected extracted/imported content
+and locations; historical batches are not backfilled. The old `/feedback/import`
+endpoint is now a deprecated **preview-only** alias, not a save endpoint.
+
+See [FILE implementation, contract and Manual E2E checklist](file_import_preview.md).

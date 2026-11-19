@@ -17,6 +17,7 @@ The fixed database-name allowlist is:
 - `reqforge_test` (existing disposable CI service)
 - `reqforge_api_test`
 - `reqforge_gap5b_api_test`
+- `reqforge_gap2b_api_test` (isolated Gap 2B regression)
 
 There is no environment override for this allowlist. In particular,
 `reqforge_gap5a_test` and `reqforge` are rejected before connecting. A database name
@@ -70,8 +71,8 @@ isolation is needed. Runtime-role/TRUNCATE hardening is a separate task.
 
 ## PostgreSQL integrity tests
 
-These tests require an already migrated, independent test database at revision
-`20261107_0011`. They do not migrate or truncate it. Supply only the integrity URL:
+These tests require an already migrated, independent test database at the repository's
+current single migration head. They do not migrate or truncate it. Supply only the integrity URL:
 
 ```sh
 env -u TEST_DATABASE_URL \
@@ -99,3 +100,39 @@ Subprocesses inherit only the already verified test environment. Tests coordinat
 using events/barriers and inspect PostgreSQL blockers for lock contention. Never
 run API cleanup suites concurrently against the same database. No migration,
 provider credentials or real AI calls are required.
+
+## Gap 2B regression
+
+Use separate `reqforge_gap2b_api_test` and `reqforge_gap2b_integrity_test` databases
+on the verified TEST server; never reuse the manual E2E or production database.
+Both must be migrated separately to `20261109_0012` before their respective suites.
+The API database is explicitly disposable and requires the same cleanup opt-in above.
+The integrity database uses rollback and must not be supplied as `TEST_DATABASE_URL`.
+
+```sh
+pytest -q tests/api/test_matching_pipeline.py
+pytest -q tests/integration/test_matching_postgres.py
+```
+
+The concurrency tests use independent sessions, events/barriers and PostgreSQL's
+blocking graph. API/worker/matching suites sharing one disposable database must run
+sequentially. Matching review is a separate transaction from Need Confirm/Reject;
+snapshot updates, deletion and a second resolution are rejected on PostgreSQL.
+TRUNCATE remains possible for an authorized DB owner: runtime-role permissions are
+a separate hardening concern. Never use the cleanup flag on a database to preserve.
+
+## Gap 6B Requirement versions
+
+SQLite/mock regression is safe with both PostgreSQL test variables unset. PATCH
+content now requires the exact `content_etag` from the base Requirement GET as
+`If-Match`; workflow helpers explicitly read a base token, never retry a failed save
+with an automatically refreshed token. New tests cover snapshots, legacy anchors,
+initial generation/fencing, stale editors, comparison and binding consistency.
+
+`tests/integration/test_requirement_versions_postgres.py` adds real independent
+session contention/rollback (including legacy capture), immutable trigger SQLSTATE
+and composite project-FK tests. It reuses the guarded API fixture and must only run
+against a migrated disposable API database. `reqforge_gap6b_api_test` is explicitly
+allowlisted; the same cleanup confirmation/schema/current-database/head checks apply.
+The latest source head is now `20261110_0013`. No Manual TEST database is allowlisted.
+Do not use `reqforge_gap2c_manual_test` or any database on port 55433 for cleanup.

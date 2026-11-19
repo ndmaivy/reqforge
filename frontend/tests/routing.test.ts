@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMemoryRouter } from "react-router";
 import {
-  needPath, projectPath, requirementPath, resolveWorkspacePath, safeReturnPath, workspaceRoutes,
+  matchingPath, needPath, projectPath, requirementPath, resolveWorkspacePath, safeReturnPath, workspaceRoutes,
 } from "../src/utils/routing.ts";
 
 const project = "11111111-1111-4111-8111-111111111111";
@@ -11,11 +11,14 @@ const item = "33333333-3333-4333-8333-333333333333";
 
 test("all workspace pages and details resolve from direct URL", () => {
   for (const route of workspaceRoutes) {
-    const path = route.path.replace(":projectId", project).replace(":needId", item).replace(":requirementId", item);
+    const path = route.path.replace(":projectId", project).replace(":needId", item).replace(":requirementId", item).replace(":proposalId", item);
     assert.equal(resolveWorkspacePath(path)?.screen, route.screen);
   }
   assert.equal(resolveWorkspacePath(needPath(project, item))?.needId, item);
   assert.equal(resolveWorkspacePath(requirementPath(project, item))?.requirementId, item);
+  assert.equal(resolveWorkspacePath(matchingPath(project, item))?.proposalId, item);
+  assert.equal(safeReturnPath(matchingPath(project, item)), matchingPath(project, item));
+  assert.equal(resolveWorkspacePath(`/projects/${project}/matching-review/not-a-uuid`), null);
   assert.equal(resolveWorkspacePath("/projects/not-a-uuid/feedback"), null);
   assert.equal(resolveWorkspacePath(`/projects/${project}/unknown`), null);
 });

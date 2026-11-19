@@ -20,7 +20,7 @@ from app.modules.analysis.worker import AnalysisWorker
 from tests.api.test_analysis_duplicates import dispatch, run_data, setup_input, start
 from tests.api.test_analysis_leases import expire
 from tests.api.test_validation_correctness import PausedValidationAI
-from tests.api.test_validation_evidence import _create_feedback
+from tests.api.test_validation_evidence import _create_feedback, _create_project
 from tests.integration.test_validation_locking_postgres import _assert_blocked, _target
 
 pytestmark = pytest.mark.skipif(
@@ -50,8 +50,14 @@ def test_two_owners_atomic_claim_and_independent_runs_can_execute_in_parallel(cl
         assert sorted(f.result(timeout=5) or 0 for f in futures) == [0, 1]
     expire(client, run_id)
     AnalysisLeases(factory).recover()
-    feedback = _create_feedback(client, project, "Users need a history export for medication.")
-    other = UUID(start(client, project, "feedback", feedback).json()["data"]["analysis_run_id"])
+    # Independent candidate sets: same-Project snapshot drift is tested in test_matching_postgres.
+    other_project = _create_project(client)
+    feedback = _create_feedback(
+        client, other_project, "Users need a history export for medication."
+    )
+    other = UUID(
+        start(client, other_project, "feedback", feedback).json()["data"]["analysis_run_id"]
+    )
     both_in_provider = Barrier(2)
 
     class ParallelAI(StubAIClient):
@@ -67,10 +73,11 @@ def test_two_owners_atomic_claim_and_independent_runs_can_execute_in_parallel(cl
         for future in futures:
             future.result(timeout=10)
     assert all(
-        run_data(client, project, str(identifier))["status"] == "COMPLETED"
-        for identifier in [run_id, other]
+        run_data(client, project_id, str(identifier))["status"] == "COMPLETED"
+        for project_id, identifier in [(project, run_id), (other_project, other)]
     )
-    assert client.get(f"/api/v1/projects/{project}/needs").json()["meta"]["total"] == 2
+    assert client.get(f"/api/v1/projects/{project}/needs").json()["meta"]["total"] == 1
+    assert client.get(f"/api/v1/projects/{other_project}/needs").json()["meta"]["total"] == 1
 
 
 @pytest.mark.parametrize("phase", ["after_claim", "after_response", "after_commit"])
@@ -125,6 +132,14 @@ os._exit(0)
         assert run_data(client, project, str(run_id))["status"] == "COMPLETED"
     entity = "needs" if operation == "feedback" else "requirements"
     assert client.get(f"/api/v1/projects/{project}/{entity}").json()["meta"]["total"] == 1
+    if operation == "feedback":
+        assert (
+            client.get(
+                f"/api/v1/projects/{project}/matching-proposals",
+                params={"analysis_run_id": str(run_id)},
+            ).json()["meta"]["total"]
+            == 1
+        )
 
 
 @pytest.mark.parametrize("operation", ["feedback", "generation"])

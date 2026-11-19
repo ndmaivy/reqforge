@@ -1,0 +1,122 @@
+[
+  {
+    "filename": "01_import_A.csv",
+    "bytes": 520,
+    "sha256": "c2f63aa67648d524e620cb3810a99fe324c23dfd954d23c858c64a587ca5f873",
+    "purpose": "3 dòng; giữ nguyên để kiểm tra History, Origin, lọc và Undo B độc lập"
+  },
+  {
+    "filename": "02_import_B_undo.csv",
+    "bytes": 355,
+    "sha256": "94e151b2948d0fc5ca8ed33db2f07f7aaaea7354ca7cbd77729d4ef51bbdd2a5",
+    "purpose": "2 dòng; không Analyze/review, dành riêng Undo"
+  },
+  {
+    "filename": "03_preview_edit_drop.csv",
+    "bytes": 547,
+    "sha256": "6422b0bddf15af30938e91ca81882a520bd57c4b285259d90c8bc0e35774b003",
+    "purpose": "3 dòng; sửa dòng 2, bỏ dòng 3, xác nhận tạo 2 Feedback"
+  },
+  {
+    "filename": "10_con_keep_A.csv",
+    "bytes": 351,
+    "sha256": "a2657fcb07ea24d09185d2935d650597486072358f43dcd7e524a20dee0ac090",
+    "purpose": "Giữ A, loại B; đọc UUID/vị trí panel, không suy từ thứ tự file"
+  },
+  {
+    "filename": "11_con_keep_B.csv",
+    "bytes": 351,
+    "sha256": "54bfd339e19151c8c611650409377c3e121376da9755a157493219d6e98f39f1",
+    "purpose": "Giữ B, loại A trong Project riêng"
+  },
+  {
+    "filename": "12_con_clarification.csv",
+    "bytes": 367,
+    "sha256": "8da688102327f271192bb2c6cac72e9780fe48d1e86113214b1476a3a6224ee8",
+    "purpose": "Cần làm rõ; không loại bên nào; không Analyze trước"
+  },
+  {
+    "filename": "13_con_concurrent.csv",
+    "bytes": 367,
+    "sha256": "290a0d9a4bdc1fca5e848207949599b2c7e9c48e0f7d05c44cd29c0acb460d8b",
+    "purpose": "Hai BA cùng panel/cặp, chỉ một quyết định thành công"
+  },
+  {
+    "filename": "14_dependency_analysis.csv",
+    "bytes": 373,
+    "sha256": "6ee11cbc37e65a848573ac14c44278dae422cb3e7137095a82b386114805d0d1",
+    "purpose": "Analyze trước; Undo/exclusion phải bị chặn dependency 409"
+  },
+  {
+    "filename": "15_dependency_validation_NEW.csv",
+    "bytes": 389,
+    "sha256": "17a02271e2de638c95611dd75841f0bb417eadff2e56bef2078d11f17e91df75",
+    "purpose": "Không Analyze; Validate Requirement thủ công để tạo dependency cho Feedback NEW"
+  },
+  {
+    "filename": "16_con_stale_edit.csv",
+    "bytes": 357,
+    "sha256": "64d02390666977b8e531be5450b6b1720608b7a6e33ca7b7682f0dc59f66614c",
+    "purpose": "BA mở panel; người khác sửa Feedback rồi BA gửi token cũ"
+  },
+  {
+    "filename": "20_feedback.xlsx",
+    "bytes": 5057,
+    "sha256": "f38bc71277f61a07be5274f5ebb8ce0978e6e03b47497a4549215472f02ee599",
+    "purpose": "3 Feedback riêng biệt trong active worksheet"
+  },
+  {
+    "filename": "21_structured_vi.docx",
+    "bytes": 2154,
+    "sha256": "b4c7a1c26400b42fe30d288527e05954b81bf5f15388a69a01aa693787b3d545",
+    "purpose": "6 Feedback; Title/Heading bị bỏ; 2 đánh số + 2 bullet + 2 hàng bảng; xuống dòng không tách"
+  },
+  {
+    "filename": "22_ambiguous_vi.docx",
+    "bytes": 1914,
+    "sha256": "ae83326d0a36e8c5e0f845da0a2371ec1d579300dd74f9892f553fefb30dac76",
+    "purpose": "Cảnh báo heading không style (mặc định bỏ chọn) và bảng không header; BA xem/sửa/bỏ"
+  },
+  {
+    "filename": "23_text_multi_page_vi.pdf",
+    "bytes": 12940,
+    "sha256": "a423624b532d6b85a127c29168a7997fefd1271ce4dcbfbb23bbbb397a63b350",
+    "purpose": "PDF text 2 trang, 4 Feedback; trang 1 dòng tiếp nối thuộc mục 2"
+  },
+  {
+    "filename": "24_ambiguous_columns_vi.pdf",
+    "bytes": 9529,
+    "sha256": "708b3079723db8749b68f36c88ce941f11be14d58db0d4ed446d6b67f4144723",
+    "purpose": "PDF khoảng trắng/cột mơ hồ; không khẳng định số Feedback; cần review cảnh báo/thứ tự"
+  },
+  {
+    "filename": "25_scan_no_text.pdf",
+    "bytes": 12780,
+    "sha256": "e678f287b361d60ad56d405a6be0bd264829de589ce8a4cfa7d5bb9013ad3283",
+    "purpose": "Ảnh thật trong PDF, không text layer: cần OCR, không tạo batch"
+  },
+  {
+    "filename": "26_encrypted.pdf",
+    "bytes": 13287,
+    "sha256": "5a5c67fe6a41db02b30039cf5096bcb45f9c684fbcec27487b203d156222c2b9",
+    "purpose": "PDF khóa, ứng dụng phải từ chối; không cần nhập password"
+  },
+  {
+    "filename": "27_corrupt.pdf",
+    "bytes": 51,
+    "sha256": "824230d408feedad617868be3138b0b2ea62018821f00805905deb51f32576c7",
+    "purpose": "File lỗi có chủ đích"
+  },
+  {
+    "filename": "28_empty.pdf",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "purpose": "File rỗng, phải từ chối"
+  },
+  {
+    "filename": "29_too_many_pages.pdf",
+    "bytes": 6525,
+    "sha256": "7b04afb2303220346b8d6cdbe04aa97fe073257762dd1e0be24b99bdaecfbbe9",
+    "purpose": "51 trang, vượt default 50 trang, phải từ chối"
+  }
+]

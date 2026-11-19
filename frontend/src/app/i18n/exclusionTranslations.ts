@@ -1,0 +1,26 @@
+export const exclusionsEN = {
+  title: "Excluded feedback", explanation: "Feedback is retained for traceability but no longer participates in new business processing workflows.",
+  state: "Excluded from processing", excluded: "Excluded feedback", kept: "Retained feedback",
+  empty: "No excluded feedback matches these filters.", detail: "Exclusion details", open: "View details",
+  reason: "BA exclusion reason", reviewer: "Reviewer", reviewerId: "Reviewer ID (UUID)", reviewerNameHelp: "Current display name; the saved reviewer ID identifies the decision maker.",
+  from: "Decided from", to: "Decided through", dateHelp: "Filter by BA decision time using your displayed local timezone, including both selected days.",
+  apply: "Apply filters", reset: "Clear filters", refresh: "Refresh", invalid: "Check the date range and reviewer UUID.",
+  originSnapshotHelp: "Origin metadata saved at the BA decision; the content is not an original import snapshot.",
+  snapshot: "Content at the time of the decision", live: "Current feedback content", openFeedback: "Open current feedback details",
+  pair: "View contradiction pair and BA history", caseId: "Conflict case ID", eventId: "Decision event ID",
+  error: "Unable to load excluded feedback.", unavailable: "This feedback or project does not exist or you do not have access.",
+  inconsistent: "Exclusion history is inconsistent. No data has been changed; contact the project owner.",
+};
+export const exclusionsVI: typeof exclusionsEN = {
+  title: "Feedback bị loại trừ", explanation: "Feedback được giữ để truy vết nhưng không còn tham gia các luồng xử lý nghiệp vụ mới.",
+  state: "Đã loại khỏi xử lý", excluded: "Feedback bị loại", kept: "Feedback được giữ lại",
+  empty: "Không có Feedback bị loại trừ phù hợp với bộ lọc.", detail: "Chi tiết Feedback bị loại trừ", open: "Xem chi tiết",
+  reason: "Lý do loại trừ của BA", reviewer: "Người xử lý", reviewerId: "Mã người xử lý (UUID)", reviewerNameHelp: "Tên hiển thị hiện tại; mã người xử lý đã lưu xác định người ra quyết định.",
+  from: "Xử lý từ ngày", to: "Xử lý đến ngày", dateHelp: "Lọc theo thời điểm BA quyết định, dùng múi giờ hiển thị của bạn và bao gồm cả hai ngày đã chọn.",
+  apply: "Áp dụng bộ lọc", reset: "Xóa bộ lọc", refresh: "Làm mới", invalid: "Kiểm tra khoảng ngày và mã UUID của người xử lý.",
+  originSnapshotHelp: "Metadata nguồn đã lưu lúc BA quyết định; nội dung không phải snapshot ban đầu lúc nhập file.",
+  snapshot: "Nội dung tại thời điểm quyết định", live: "Nội dung Feedback hiện tại", openFeedback: "Mở chi tiết Feedback hiện tại",
+  pair: "Xem cặp mâu thuẫn và lịch sử BA", caseId: "Mã conflict case", eventId: "Mã decision event",
+  error: "Không thể tải Feedback bị loại trừ.", unavailable: "Feedback hoặc Project không tồn tại hay bạn không có quyền truy cập.",
+  inconsistent: "Lịch sử loại trừ không nhất quán. Không có dữ liệu nào bị thay đổi; hãy liên hệ chủ Project.",
+};

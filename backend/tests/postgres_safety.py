@@ -11,7 +11,22 @@ from sqlalchemy import MetaData, inspect, text
 from sqlalchemy.engine import Connection, make_url
 
 DISPOSABLE_API_DATABASES = frozenset(
-    {"reqforge_test", "reqforge_api_test", "reqforge_gap5b_api_test"}
+    {
+        "reqforge_test",
+        "reqforge_api_test",
+        "reqforge_gap5b_api_test",
+        "reqforge_gap2b_api_test",
+        "reqforge_gap6b_api_test",
+        "reqforge_imp01_api_test",
+        "reqforge_imp02_api_test",
+        "reqforge_imp03_api_test",
+        "reqforge_imp04_api_test",
+        "reqforge_con01_api_test",
+        "reqforge_con02_api_test",
+        "reqforge_con02_final_api_test",
+        "reqforge_con03_api_test",
+        "reqforge_file_api_test",
+    }
 )
 CLEANUP_ENV = "REQFORGE_ALLOW_TEST_DB_CLEANUP"
 CLEANUP_CONFIRMATION = "YES_DISPOSABLE_API_TEST_DATABASE"
@@ -102,9 +117,7 @@ def validate_schema_and_revision(
                 f"Test schema is incomplete: {table.name} missing {sorted(missing_columns)}"
             )
 
-    revisions = set(
-        connection.scalars(text('SELECT version_num FROM "public"."alembic_version"'))
-    )
+    revisions = set(connection.scalars(text('SELECT version_num FROM "public"."alembic_version"')))
     if revisions != {expected_revision}:
         raise UnsafeTestDatabase(
             "Test Alembic revision does not match the repository migration head"
@@ -128,7 +141,7 @@ def cleanup_disposable_api_database(
     )
     preparer = connection.dialect.identifier_preparer
     table_names = ", ".join(
-        f'{preparer.quote_schema(TEST_SCHEMA)}.{preparer.quote(table.name)}'
+        f"{preparer.quote_schema(TEST_SCHEMA)}.{preparer.quote(table.name)}"
         for table in sorted(metadata.tables.values(), key=lambda table: table.name)
     )
     # No CASCADE: unexpected dependencies must fail instead of extending cleanup's scope.

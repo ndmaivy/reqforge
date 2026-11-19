@@ -17,10 +17,11 @@ interface AnalysisProps {
   runs: AnalysisRunDto[];
   onRunConsistency: (signal?: AbortSignal) => Promise<AnalysisRunDto>;
   onTransitionIssue: (issue: RequirementIssue, action: "resolve" | "dismiss") => Promise<void>;
+  onOpenMatchingReview?: (target: import("../../types/matching").MatchingTarget) => void;
   readOnly?: boolean;
 }
 
-export function Analysis({ requirements, issues, needs, feedback, runs, onRunConsistency, onTransitionIssue, readOnly = false }: AnalysisProps) {
+export function Analysis({ requirements, issues, needs, feedback, runs, onRunConsistency, onTransitionIssue, onOpenMatchingReview, readOnly = false }: AnalysisProps) {
   const { tr } = useLanguage();
   const SCOPE_ALL = "All";
   const SCOPE_FEEDBACK = "Feedback Analysis";
@@ -37,8 +38,8 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
   const coveredNeeds = confirmedNeeds.filter((n) => requirements.some((r) => r.sourceNeedId === n.id && r.status !== "Rejected"));
   const uncoveredNeeds = confirmedNeeds.filter((n) => !requirements.some((r) => r.sourceNeedId === n.id && r.status !== "Rejected"));
 
-  const linkedFb = feedback.filter((f) => f.userNeedId);
-  const unlinkedFb = feedback.filter((f) => !f.userNeedId);
+  const linkedFb = feedback.filter((f) => !f.excluded && f.userNeedId);
+  const unlinkedFb = feedback.filter((f) => !f.excluded && !f.userNeedId);
 
   const scopedIssues = useMemo(() => {
     if (scope === SCOPE_ALL || scope === SCOPE_VALIDATION || scope === SCOPE_CONSISTENCY) return issues;
@@ -129,7 +130,7 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
 
         <div className="mb-5 rounded-lg border" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
           <div className="border-b px-4 py-3" style={{ borderColor: "var(--border)" }}><h3 className="text-sm font-semibold">{tr.analysis.runHistory}</h3></div>
-          {runs.length ? <div className="divide-y">{runs.slice(0, 8).map((run) => <div key={run.id} className="grid grid-cols-[1.5fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 text-xs"><span className="font-medium">{analysisTypeLabels[run.analysis_type] ?? run.analysis_type}</span><span className={run.status === "FAILED" ? "text-red-600" : run.status === "COMPLETED" ? "text-emerald-700" : "text-amber-700"}>{analysisStatusLabels[run.status] ?? run.status}</span><span className="truncate text-slate-500">{run.model || "—"}</span><span className="text-right text-slate-500">{new Date(run.created_at).toLocaleString()}</span></div>)}</div> : <p className="px-4 py-6 text-center text-xs text-slate-500">{tr.analysis.noRuns}</p>}
+          {runs.length ? <div className="divide-y">{runs.slice(0, 8).map((run) => <div key={run.id} className="grid grid-cols-[1.5fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 text-xs"><span className="font-medium">{analysisTypeLabels[run.analysis_type] ?? run.analysis_type}</span><span className={run.status === "FAILED" ? "text-red-600" : run.status === "COMPLETED" ? "text-emerald-700" : "text-amber-700"}>{analysisStatusLabels[run.status] ?? run.status}</span><span className="truncate text-slate-500">{run.model || "—"}</span><span className="text-right text-slate-500">{new Date(run.created_at).toLocaleString()}{run.analysis_type === "FEEDBACK_ANALYSIS" && <button className="mt-1 block text-blue-800 underline" onClick={() => onOpenMatchingReview?.({ analysisRunId: run.id })}>{tr.matching.openQueue}</button>}</span></div>)}</div> : <p className="px-4 py-6 text-center text-xs text-slate-500">{tr.analysis.noRuns}</p>}
         </div>
 
         {/* Scope-specific context banner */}
@@ -140,7 +141,7 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
               <p style={{ fontSize: "12.5px", fontWeight: 600, color: "#1E3A8A", marginBottom: "3px" }}>{scopeTitle[scope]}</p>
               {scope === SCOPE_FEEDBACK && (
                 <p style={{ fontSize: "12px", color: "#1E3A8A" }}>
-                  {feedback.length} total feedback · {linkedFb.length} linked to User Needs · {unlinkedFb.length} unlinked · {feedback.filter(f => f.status === "Analyzed").length} analyzed
+                  {tr.conflictReview.excluded}: {feedback.filter((f) => f.excluded).length} · {feedback.length} total feedback · {linkedFb.length} linked to User Needs · {unlinkedFb.length} unlinked · {feedback.filter(f => f.status === "Analyzed").length} analyzed
                 </p>
               )}
               {scope === SCOPE_NEEDS && (

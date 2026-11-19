@@ -64,12 +64,22 @@ def _truncate_statements(connection):
 
 @pytest.mark.parametrize(
     "database",
-    ["reqforge", "reqforge_gap5a_test", "reqforge_gap5b_manual_test", "arbitrary_test"],
+    [
+        "reqforge",
+        "reqforge_gap5a_test",
+        "reqforge_gap5b_manual_test",
+        "arbitrary_test",
+        "reqforge_gap2_gap6_manual_test",
+        "reqforge_imp01_manual_test",
+        "reqforge_imp_con_manual_test",
+    ],
 )
 def test_fixture_rejects_unapproved_database_before_creating_engine(
     monkeypatch, tmp_path, database
 ):
-    monkeypatch.setenv("TEST_DATABASE_URL", f"postgresql+psycopg://test_runner@localhost/{database}")
+    monkeypatch.setenv(
+        "TEST_DATABASE_URL", f"postgresql+psycopg://test_runner@localhost/{database}"
+    )
     monkeypatch.setenv(CLEANUP_ENV, CLEANUP_CONFIRMATION)
     with patch.object(conftest, "create_db_engine") as create_engine_mock:
         with pytest.raises(UnsafeTestDatabase, match="allowed disposable"):
@@ -153,8 +163,63 @@ def test_non_postgres_test_url_is_rejected():
         authorize_cleanup_target("sqlite:///:memory:", CLEANUP_CONFIRMATION)
 
 
+@pytest.mark.parametrize(
+    "database,role,port",
+    [
+        ("reqforge_imp02_api_test", "imp02_test", 55436),
+        ("reqforge_imp03_api_test", "imp03_test", 55437),
+        ("reqforge_imp04_api_test", "imp04_test", 55438),
+        ("reqforge_con01_api_test", "con01_test", 55439),
+        ("reqforge_con02_api_test", "con02_test", 55440),
+        ("reqforge_con02_final_api_test", "con02_final_test", 55441),
+        ("reqforge_con03_api_test", "con03_test", 55442),
+        ("reqforge_file_api_test", "file_test", 55444),
+    ],
+)
+def test_import_disposable_requires_confirmation_and_its_own_port_without_connecting(
+    database, role, port
+):
+    from sqlalchemy.engine import make_url
+
+    from tests.integration.test_validation_locking_postgres import _target
+
+    target = f"postgresql+psycopg://{role}@127.0.0.1:{port}/{database}"
+    assert authorize_cleanup_target(target, CLEANUP_CONFIRMATION) == database
+    with pytest.raises(UnsafeTestDatabase, match="explicit confirmation"):
+        authorize_cleanup_target(target, None)
+    engine = MagicMock()
+    engine.url = make_url(target)
+    connection = engine.connect.return_value.__enter__.return_value
+    connection.scalar.side_effect = [database, migration_head()]
+    client = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(engine=engine)))
+    assert _target(client) is engine
+    for other_port in (
+        5432,
+        55432,
+        55433,
+        55434,
+        55435,
+        55436,
+        55437,
+        55438,
+        55439,
+        55440,
+        55441,
+        55442,
+        55443,
+        55444,
+    ):
+        if other_port == port:
+            continue
+        engine.connect.reset_mock()
+        engine.url = make_url(target).set(port=other_port)
+        with pytest.raises(AssertionError):
+            _target(client)
+        engine.connect.assert_not_called()
+
+
 def test_expected_revision_is_read_from_migration_files_without_database_access():
-    assert migration_head() == "20261107_0011"
+    assert migration_head() == "20261118_0016"
 
 
 def test_sqlite_schema_is_ready_before_app_startup(monkeypatch, tmp_path):

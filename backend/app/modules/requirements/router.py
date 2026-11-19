@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,8 @@ from app.db.models.enums import (
     ReviewSubjectType,
 )
 from app.modules.analysis.dispatcher import AnalysisDispatcher
+from app.modules.feedback.eligibility import live_feedback_links
+from app.modules.requirements import versions
 from app.modules.requirements.schemas import (
     FeedbackEvidence,
     NeedEvidence,
@@ -30,6 +32,9 @@ from app.modules.requirements.schemas import (
     RequirementRevisionSuggestionResponse,
     RequirementUpdate,
     RequirementValidationEvidenceResponse,
+    RequirementVersionComparison,
+    RequirementVersionDifference,
+    RequirementVersionResponse,
 )
 from app.modules.requirements.service import RequirementService
 from app.modules.requirements.validation_snapshot import evidence_snapshot
@@ -94,6 +99,7 @@ def list_requirements(
 def get_requirement(
     project_id: UUID,
     requirement_id: UUID,
+    response: Response,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[RequirementDetailResponse]:
@@ -105,6 +111,7 @@ def get_requirement(
         user_id=current_user.id,
     )
     outdated, run_id = service.validation_state(requirement)
+    response.headers["ETag"] = requirement.content_etag
     validation_run = session.get(AnalysisRun, run_id) if run_id else None
     data = RequirementResponse.model_validate(requirement).model_dump()
     needs = [
@@ -122,9 +129,7 @@ def get_requirement(
             validation_rationale=link.validation_rationale,
             **evidence_snapshot(validation_run, link),
         )
-        for link in service.repository.validation_evidence_for_run(
-            requirement.id, validation_run
-        )
+        for link in service.repository.validation_evidence_for_run(requirement.id, validation_run)
     ]
     return DataResponse(
         data=RequirementDetailResponse(
@@ -207,7 +212,7 @@ async def create_revision_suggestion(
     feedback = {
         link.feedback.id: link.feedback
         for need in needs
-        for link in need.feedback_links
+        for link in live_feedback_links(need.feedback_links)
     }
     context = {
         "project": AnalysisDispatcher._project_data(project),
@@ -247,20 +252,30 @@ def update_requirement(
     project_id: UUID,
     requirement_id: UUID,
     payload: RequirementUpdate,
+    if_match: str | None = Header(default=None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[RequirementResponse]:
     requirement = RequirementService(session).update(
-        project_id, requirement_id, payload, current_user.id
+        project_id, requirement_id, payload, current_user.id, if_match=if_match
     )
     return DataResponse(data=RequirementResponse.model_validate(requirement))
 
 
 def _requirement_action(
-    project_id: UUID, requirement_id: UUID, action: str, session: Session, user_id: UUID
+    project_id: UUID,
+    requirement_id: UUID,
+    action: str,
+    session: Session,
+    user_id: UUID,
+    if_match=None,
 ) -> DataResponse[RequirementResponse]:
     service = RequirementService(session)
-    requirement = getattr(service, action)(project_id, requirement_id, user_id)
+    requirement = (
+        getattr(service, action)(project_id, requirement_id, user_id, if_match=if_match)
+        if action == "reject"
+        else getattr(service, action)(project_id, requirement_id, user_id)
+    )
     return DataResponse(data=RequirementResponse.model_validate(requirement))
 
 
@@ -273,11 +288,12 @@ def approve_requirement(
     project_id: UUID,
     requirement_id: UUID,
     payload: RequirementApprovalRequest,
+    if_match: str | None = Header(default=None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[RequirementResponse]:
     requirement = RequirementService(session).approve(
-        project_id, requirement_id, payload, current_user.id
+        project_id, requirement_id, payload, current_user.id, if_match=if_match
     )
     return DataResponse(data=RequirementResponse.model_validate(requirement))
 
@@ -290,10 +306,13 @@ def approve_requirement(
 def reopen_requirement(
     project_id: UUID,
     requirement_id: UUID,
+    if_match: str | None = Header(default=None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[RequirementResponse]:
-    requirement = RequirementService(session).reopen(project_id, requirement_id, current_user.id)
+    requirement = RequirementService(session).reopen(
+        project_id, requirement_id, current_user.id, if_match=if_match
+    )
     return DataResponse(data=RequirementResponse.model_validate(requirement))
 
 
@@ -305,10 +324,13 @@ def reopen_requirement(
 def reject_requirement(
     project_id: UUID,
     requirement_id: UUID,
+    if_match: str | None = Header(default=None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[RequirementResponse]:
-    return _requirement_action(project_id, requirement_id, "reject", session, current_user.id)
+    return _requirement_action(
+        project_id, requirement_id, "reject", session, current_user.id, if_match
+    )
 
 
 @project_router.post(
@@ -397,7 +419,7 @@ def get_requirement_evidence(
     feedback_by_id = {}
     for link in requirement.need_links:
         needs.append(NeedEvidence.model_validate(link.need, from_attributes=True))
-        for feedback_link in link.need.feedback_links:
+        for feedback_link in live_feedback_links(link.need.feedback_links):
             item = feedback_link.feedback
             feedback_by_id[item.id] = FeedbackEvidence.model_validate(item, from_attributes=True)
     return DataResponse(
@@ -405,5 +427,78 @@ def get_requirement_evidence(
             requirement_id=requirement.id,
             needs=needs,
             feedback=list(feedback_by_id.values()),
+        )
+    )
+
+
+@project_router.get(
+    "/{requirement_id}/versions", response_model=ListResponse[RequirementVersionResponse]
+)
+def list_requirement_versions(
+    project_id: UUID,
+    requirement_id: UUID,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    requirement = RequirementService(session).get(
+        requirement_id, project_id=project_id, user_id=current_user.id
+    )
+    rows, total = versions.list_versions(session, requirement, page, page_size)
+    return ListResponse(
+        data=[RequirementVersionResponse.model_validate(row) for row in rows],
+        meta=PageMeta(page=page, page_size=page_size, total=total),
+    )
+
+
+@project_router.get(
+    "/{requirement_id}/versions/compare", response_model=DataResponse[RequirementVersionComparison]
+)
+def compare_requirement_versions(
+    project_id: UUID,
+    requirement_id: UUID,
+    from_version: int = Query(ge=1),
+    to_version: int = Query(ge=1),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    requirement = RequirementService(session).get(
+        requirement_id, project_id=project_id, user_id=current_user.id
+    )
+    before = versions.get_version(session, requirement, from_version).content_snapshot
+    after = versions.get_version(session, requirement, to_version).content_snapshot
+    differences = [
+        RequirementVersionDifference(field=key, before=before.get(key), after=after.get(key))
+        for key in (*versions.TRACKED_FIELDS, "source_need_ids")
+        if before.get(key) != after.get(key)
+    ]
+    return DataResponse(
+        data=RequirementVersionComparison(
+            requirement_id=requirement_id,
+            from_version=from_version,
+            to_version=to_version,
+            differences=differences,
+        )
+    )
+
+
+@project_router.get(
+    "/{requirement_id}/versions/{version_number}",
+    response_model=DataResponse[RequirementVersionResponse],
+)
+def get_requirement_version(
+    project_id: UUID,
+    requirement_id: UUID,
+    version_number: int = Path(ge=1),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    requirement = RequirementService(session).get(
+        requirement_id, project_id=project_id, user_id=current_user.id
+    )
+    return DataResponse(
+        data=RequirementVersionResponse.model_validate(
+            versions.get_version(session, requirement, version_number)
         )
     )

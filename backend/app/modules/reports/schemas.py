@@ -35,6 +35,7 @@ class FeedbackSummary(BaseModel):
     total: int
     by_status: dict[str, int]
     by_source: dict[str, int]
+    excluded: int | None = None  # Unknown for pre-CON-02 baselines, never invented as zero.
 
 
 class UserNeedSummary(BaseModel):
@@ -77,6 +78,8 @@ class KeyUserNeed(BaseModel):
 
 
 class ApprovedRequirement(BaseModel):
+    requirement_version_id: UUID | None = None
+    requirement_version_number: int | None = None
     id: UUID
     title: str
     description: str

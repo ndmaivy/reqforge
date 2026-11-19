@@ -1,0 +1,96 @@
+{
+  "algorithm_version": "structured_dice_vi_v1",
+  "extractor_version": "grounded_phrase_vi_v1",
+  "dataset_version": "synthetic_vi_v1",
+  "provenance": "Hand-authored synthetic examples for engineering evaluation; not user-labelled data.",
+  "dataset_sha256": "34f32f1879f66fd9d7bb990945eb9cf392d29d0fd93602c6d79310e968089141",
+  "weights": {
+    "object": "0.35",
+    "action": "0.4",
+    "goal": "0.1",
+    "context": "0.1",
+    "lexical": "0.05"
+  },
+  "policy": {
+    "match_threshold": "0.7625000",
+    "review_threshold": "0.6388889",
+    "minimum_margin": "0.0285714",
+    "candidate_limit": 2,
+    "calibration_id": "synthetic_development:8f210aea420685206ce5c57047b356b37935bdfc81839c5a75a975d596339869",
+    "version": "conservative_match_v1"
+  },
+  "calibration_status": "EXPERIMENTAL_SYNTHETIC_ONLY_NOT_USER_CALIBRATED",
+  "selection_objective": "min false merges; max TP; max accuracy; min false splits; higher cutoffs; smallest necessary margin",
+  "development": {
+    "count": 30,
+    "labels": {
+      "MATCH": 11,
+      "NON_MATCH": 9,
+      "AMBIGUOUS": 10
+    },
+    "confusion_matrix": {
+      "MATCH": {
+        "MATCH": 11,
+        "NO_MATCH": 0,
+        "NEEDS_REVIEW": 0
+      },
+      "NON_MATCH": {
+        "MATCH": 0,
+        "NO_MATCH": 9,
+        "NEEDS_REVIEW": 0
+      },
+      "AMBIGUOUS": {
+        "MATCH": 0,
+        "NO_MATCH": 0,
+        "NEEDS_REVIEW": 10
+      }
+    },
+    "match_precision": 1.0,
+    "match_recall": 1.0,
+    "false_merges": 0,
+    "wrong_target_matches": 0,
+    "false_merge_rate_on_non_match": 0.0,
+    "false_splits": 0,
+    "false_split_rate": 0.0,
+    "deferred_matches": 0,
+    "deferred_match_rate": 0.0,
+    "decisive_recommendation_coverage": 0.666667,
+    "three_way_accuracy": 1.0
+  },
+  "held_out": {
+    "count": 32,
+    "labels": {
+      "MATCH": 12,
+      "NON_MATCH": 10,
+      "AMBIGUOUS": 10
+    },
+    "confusion_matrix": {
+      "MATCH": {
+        "MATCH": 9,
+        "NO_MATCH": 0,
+        "NEEDS_REVIEW": 3
+      },
+      "NON_MATCH": {
+        "MATCH": 0,
+        "NO_MATCH": 9,
+        "NEEDS_REVIEW": 1
+      },
+      "AMBIGUOUS": {
+        "MATCH": 0,
+        "NO_MATCH": 0,
+        "NEEDS_REVIEW": 10
+      }
+    },
+    "match_precision": 1.0,
+    "match_recall": 0.75,
+    "false_merges": 0,
+    "wrong_target_matches": 0,
+    "false_merge_rate_on_non_match": 0.0,
+    "false_splits": 0,
+    "false_split_rate": 0.0,
+    "deferred_matches": 3,
+    "deferred_match_rate": 0.25,
+    "decisive_recommendation_coverage": 0.5625,
+    "three_way_accuracy": 0.875
+  }
+}

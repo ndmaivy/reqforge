@@ -15,7 +15,6 @@ from app.core.exceptions import InvalidStateTransition
 from app.db.models import (
     AnalysisRun,
     FeedbackNeedLink,
-    NeedRequirementLink,
     Requirement,
     ReviewDecisionEvent,
     User,
@@ -25,6 +24,7 @@ from app.db.models.enums import UserNeedStatus
 from app.modules.requirements.repository import RequirementRepository
 from app.modules.requirements.schemas import RequirementApprovalRequest, RequirementUpdate
 from app.modules.requirements.service import RequirementService
+from tests.api.requirement_helpers import patch_requirement
 from tests.api.test_validation_evidence import (
     _create_feedback,
     _create_project,
@@ -75,8 +75,8 @@ def test_edit_revalidate_reopen_preserves_all_review_snapshots(client):
     path = f"/api/v1/projects/{project}/requirements/{requirement}"
     first_run = _start_validation(client, project, requirement)
     assert (
-        client.patch(
-            path, json={"description": "The system shall preview the next reminders."}
+        patch_requirement(
+            client, path, json={"description": "The system shall preview the next reminders."}
         ).status_code
         == 200
     )
@@ -129,7 +129,12 @@ def test_edit_while_validation_is_running_never_accepts_old_content(client):
     try:
         assert provider.started.wait(timeout=3)
         path = f"/api/v1/projects/{project}/requirements/{requirement}"
-        assert client.patch(path, json={"title": "Edited during AI validation"}).status_code == 200
+        assert (
+            patch_requirement(
+                client, path, json={"title": "Edited during AI validation"}
+            ).status_code
+            == 200
+        )
     finally:
         provider.release.set()
     run = _wait_run(client, project, started)
@@ -192,7 +197,6 @@ def test_missing_evidence_snapshot_is_explicit_and_never_filled_with_live_data(c
 def test_both_origins_use_one_selected_run_even_when_a_newer_run_exists(client):
     project = _create_project(client)
     feedback = _create_feedback(client, project, "First snapshot of medication reminders.")
-    requirement = _create_requirement(client, project)
     with client.app.state.session_factory() as session:
         need = UserNeed(
             project_id=UUID(project),
@@ -203,8 +207,9 @@ def test_both_origins_use_one_selected_run_even_when_a_newer_run_exists(client):
         session.add(need)
         session.flush()
         session.add(FeedbackNeedLink(feedback_id=UUID(feedback), need_id=need.id))
-        session.add(NeedRequirementLink(need_id=need.id, requirement_id=UUID(requirement)))
         session.commit()
+        need_id = str(need.id)
+    requirement = _create_requirement(client, project, [need_id])
     first = _start_validation(client, project, requirement)
     assert (
         client.patch(
@@ -283,8 +288,8 @@ def test_stale_sessions_reload_content_and_lifecycle_before_edit_or_approve(clie
                 )
         else:
             assert (
-                client.patch(
-                    path, json={"description": "New content committed before approval."}
+                patch_requirement(
+                    client, path, json={"description": "New content committed before approval."}
                 ).status_code
                 == 200
             )

@@ -1,11 +1,25 @@
+import { feedbackViewParams, feedbackViews, readFeedbackView, type FeedbackView } from "../../utils/feedbackWorkspace";
+import { FeedbackImportPreview } from "./FeedbackImportPreview";
+import type { ImportPreviewDto, ImportConfirmationRequest } from "../../types/importPreview";
+import { ExcludedFeedback } from "./ExcludedFeedback";
+import { Link, useSearchParams } from "react-router";
+import { ImportBatchFilter } from "./ImportBatchFilter";
+import { ingestionWindow } from "../../utils/feedbackFilters";
+import type { FeedbackListFilters } from "../../types/feedback";
+import type { ListResponse } from "../../services/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Upload, Sparkles, Search, X, ExternalLink, CheckCircle, Loader, Link2, Copy, Globe, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { FeedbackItem, FeedbackCategory, FeedbackSource, FeedbackStatus, Project } from "../data/mockData";
+import { FeedbackOrigin } from "./FeedbackOrigin";
+import { FeedbackContradictions } from "./FeedbackContradictions";
+import { FeedbackImportHistory } from "./FeedbackImportHistory";
 import { Modal, ConfirmDialog } from "./Modal";
 import { SimpleSelect } from "./SimpleSelect";
 import { ApiError, getErrorMessage } from "../../services/api";
 import type { FeedbackCreateRequest, FeedbackImportResult, SimilarFeedbackDto } from "../../types/feedback";
+import type { MatchingTarget } from "../../types/matching";
+import { readMatchingSummary } from "../../utils/matching";
 import type { AnalysisRunDto, FeedbackAnalysisRequest } from "../../types/analysis";
 import {
   createPublicForm,
@@ -54,9 +68,11 @@ interface FeedbackDetailProps {
   similarLoading: boolean;
   readOnly: boolean;
   onOpenNeed?: (needId: string) => void;
+  onOpenImportBatch: (batchId: string) => void;
+  onOpenMatchingReview?: (target: MatchingTarget) => void;
 }
 
-function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, similarLoading, readOnly, onOpenNeed }: FeedbackDetailProps) {
+function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, similarLoading, readOnly, onOpenNeed, onOpenImportBatch, onOpenMatchingReview }: FeedbackDetailProps) {
   const { tr } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(item.text);
@@ -69,7 +85,7 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
   const cc = categoryColors[item.category] || categoryColors["Suggestion"];
 
   return (
-    <div className="w-80 shrink-0 border-l flex flex-col" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+    <div data-feedback-detail={item.id} className="w-80 shrink-0 border-l flex flex-col" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
       <div className="flex items-center justify-between px-4 py-3.5 border-b" style={{ borderColor: "var(--border)" }}>
         <div className="flex items-center gap-2">
           <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748B", fontFamily: "var(--font-mono)" }}>{item.id}</span>
@@ -95,6 +111,9 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
             </p>
           )}
         </div>
+
+        <>{item.excluded && <p className="text-sm text-red-700">{tr.conflictReview.excluded}</p>}</>
+        <FeedbackOrigin origin={item.origin} onOpenBatch={onOpenImportBatch} />
 
         {/* Meta */}
         <div className="space-y-2.5">
@@ -135,7 +154,8 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
               <span style={{ fontSize: "11.5px", color: "#94A3B8" }}>{tr.feedback.groupedNeed}</span>
               <button onClick={() => onOpenNeed?.(item.groupedNeeds![0].needId)} className="flex items-center gap-1 text-right" style={{ fontSize: "12px", color: "#1E3A8A", fontWeight: 500 }}>{item.groupedNeeds[0].needTitle} <ExternalLink size={10} /></button>
             </div>
-          ) : item.status === "Analyzed" ? <p style={{ fontSize: "11.5px", color: "#64748B" }}>{tr.feedback.noNeedFormed}</p> : null}
+          ) : item.status === "Analyzed" ? <p style={{ fontSize: "11.5px", color: "#64748B" }}>{tr.matching.noLinkNote}</p> : null}
+          {item.status === "Analyzed" && <button onClick={() => onOpenMatchingReview?.({ feedbackId: item.id })} className="text-left text-xs font-medium text-blue-800 underline">{tr.matching.feedbackQueue}</button>}
           {item.groupedNeeds?.length ? <p className="text-right" style={{ fontSize: "10.5px", color: "#64748B" }}>{tr.feedback.groupedAt}: {new Date(item.groupedNeeds[0].linkedAt).toLocaleString()}</p> : null}
         </div>
 
@@ -186,7 +206,7 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
         )}
       </div>
 
-      {!readOnly && item.status === "New" && <div className="px-4 py-3 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
+      {!readOnly && item.status === "New" && !item.excluded && <div className="px-4 py-3 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
         {editing ? (
           <div className="flex gap-2">
             <button onClick={async () => {
@@ -344,19 +364,23 @@ interface AnalyzeModalProps {
   onRun: (payload: FeedbackAnalysisRequest, signal: AbortSignal) => Promise<AnalysisRunDto>;
   onViewNeeds?: () => void;
   onOpenNeed?: (needId: string) => void;
+  onOpenMatchingReview?: (target: MatchingTarget) => void;
 }
 
-function AnalyzeModal({ feedback, selectedIds, onSelectedIdsChange, onClose, onRun, onViewNeeds, onOpenNeed }: AnalyzeModalProps) {
+function AnalyzeModal({ feedback, selectedIds, onSelectedIdsChange, onClose, onRun, onViewNeeds, onOpenNeed, onOpenMatchingReview }: AnalyzeModalProps) {
   const { tr } = useLanguage();
   const [step, setStep] = useState<"config" | "loading" | "done" | "error">("config");
-  const [result, setResult] = useState({ analyzed: 0, needs: 0 });
+  const [result, setResult] = useState<{ analyzed: number | null; needs: number | null; linked: number | null; noNeed: number | null; pending: number | null }>({ analyzed: null, needs: null, linked: null, noNeed: null, pending: null });
   const [mappings, setMappings] = useState<Array<{ feedbackId: string; needId?: string; needTitle?: string; outcome: string }>>([]);
+  const [completedRunId, setCompletedRunId] = useState<string | null>(null);
+  const [pendingProposals, setPendingProposals] = useState<Array<{ id: string; feedbackId: string }>>([]);
+  const [hasSummary, setHasSummary] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [sourceFilter, setSourceFilter] = useState(tr.feedback.allSources);
   const controllerRef = useRef<AbortController | null>(null);
-  const available = feedback.filter((item) => item.status === "New");
+  const available = feedback.filter((item) => item.status === "New" && !item.excluded);
   const visible = [...available]
     .filter((item) => !search.trim() || item.text.toLowerCase().includes(search.toLowerCase()) || item.source.toLowerCase().includes(search.toLowerCase()))
     .filter((item) => sourceFilter === tr.feedback.allSources || item.source === sourceFilter)
@@ -396,9 +420,18 @@ function AnalyzeModal({ feedback, selectedIds, onSelectedIdsChange, onClose, onR
         controller.signal,
       );
       const output = analysisRun.output_json;
-      const analyzed = output?.feedback_results?.length ?? selected.length;
-      const needs = output?.candidate_needs?.length ?? 0;
-      setResult({ analyzed, needs });
+      const summary = readMatchingSummary(output);
+      setHasSummary(summary !== null);
+      setCompletedRunId(analysisRun.id);
+      setResult({ analyzed: summary?.processed_feedback_count ?? (Array.isArray(output?.feedback_results) ? output.feedback_results.length : null),
+        needs: summary?.created_need_count ?? null, linked: summary?.linked_existing_feedback_count ?? null,
+        noNeed: summary?.no_need_feedback_count ?? null, pending: summary?.pending_feedback_count ?? null });
+      setPendingProposals(Array.isArray(output?.matching_proposals) ? output.matching_proposals.flatMap((value) => {
+        if (!value || typeof value !== "object") return [];
+        const item = value as Record<string, unknown>;
+        return item.status === "PENDING_REVIEW" && typeof item.id === "string" && typeof item.feedback_id === "string"
+          ? [{ id: item.id, feedbackId: item.feedback_id }] : [];
+      }) : []);
       setMappings(Array.isArray(output?.feedback_mappings) ? output.feedback_mappings.map((item) => ({ feedbackId: String((item as Record<string, unknown>).feedback_id), needId: typeof (item as Record<string, unknown>).need_id === "string" ? String((item as Record<string, unknown>).need_id) : undefined, needTitle: typeof (item as Record<string, unknown>).need_title === "string" ? String((item as Record<string, unknown>).need_title) : undefined, outcome: String((item as Record<string, unknown>).outcome ?? "NO_NEED") })) : []);
       onSelectedIdsChange(new Set());
       setStep("done");
@@ -412,7 +445,11 @@ function AnalyzeModal({ feedback, selectedIds, onSelectedIdsChange, onClose, onR
     }
   };
 
-  const finish = () => { onViewNeeds ? onViewNeeds() : onClose(); };
+  const finish = () => {
+    if (result.pending !== null && result.pending > 0 && completedRunId) {
+      onClose(); onOpenMatchingReview?.({ analysisRunId: completedRunId });
+    } else { onViewNeeds ? onViewNeeds() : onClose(); }
+  };
 
   return (
     <Modal title={tr.feedback.analyzeTitle} onClose={onClose} width="620px">
@@ -468,27 +505,36 @@ function AnalyzeModal({ feedback, selectedIds, onSelectedIdsChange, onClose, onR
               <CheckCircle size={24} style={{ color: "#059669" }} />
               <p style={{ fontSize: "15px", fontWeight: 600, color: "#059669" }}>{tr.feedback.analysisCompleted}</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3" data-testid="analysis-matching-summary">
               {[
-                { label: tr.feedback.feedbackAnalyzed, value: result.analyzed },
-                { label: tr.feedback.candidateNeeds, value: result.needs },
+                { label: tr.matching.processed, value: result.analyzed },
+                { label: tr.matching.createdNeeds, value: result.needs },
+                { label: tr.matching.linkedFeedback, value: result.linked },
+                { label: tr.matching.noNeedFeedback, value: result.noNeed },
               ].map((s) => (
                 <div key={s.label} className="rounded-xl border p-3 text-center" style={{ background: "#F8FAFC", borderColor: "var(--border)" }}>
-                  <p style={{ fontSize: "22px", fontWeight: 700, color: "#1E3A8A", letterSpacing: "-0.04em" }}>{s.value}</p>
+                  <p style={{ fontSize: "22px", fontWeight: 700, color: "#1E3A8A", letterSpacing: "-0.04em" }}>{s.value ?? "—"}</p>
                   <p style={{ fontSize: "10px", color: "#94A3B8", marginTop: "2px", lineHeight: 1.3 }}>{s.label}</p>
                 </div>
               ))}
             </div>
             <p style={{ fontSize: "12px", color: "#64748B" }}>
-              {tr.feedback.analysisCompletedHint}
+              {tr.matching.analyzedNote}
             </p>
+            {!hasSummary && <p className="text-xs text-slate-500">{tr.matching.legacySummary}</p>}
+            {result.pending !== null && result.pending > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{tr.matching.pendingNotice(result.pending)}</p>}
+            {pendingProposals.map((proposal) => <div key={proposal.id} className="rounded-lg border border-amber-200 p-3 text-xs">
+              <p>{feedback.find((item) => item.id === proposal.feedbackId)?.text ?? tr.matching.sourceFeedback}</p>
+              <button className="mt-2 font-medium text-blue-800 underline" onClick={() => onOpenMatchingReview?.({ proposalId: proposal.id, analysisRunId: completedRunId ?? undefined })}>{tr.matching.openDetail}</button>
+            </div>)}
+            {completedRunId && <button className="text-sm font-medium text-blue-800 underline" onClick={() => onOpenMatchingReview?.({ analysisRunId: completedRunId })}>{tr.matching.runProposals}</button>}
             {mappings.length > 0 && <div className="space-y-2"><p className="text-xs font-semibold text-slate-700">{tr.feedback.analysisResult}</p>{mappings.map((mapping) => { const source = feedback.find((item) => item.id === mapping.feedbackId); return <div key={mapping.feedbackId} className="rounded-lg border p-2.5 text-xs" style={{ borderColor: "#E2E8F0" }}><p className="line-clamp-1 text-slate-700">{source?.text ?? mapping.feedbackId}</p>{mapping.needId ? <button onClick={() => onOpenNeed?.(mapping.needId!)} className="mt-1 text-left font-medium text-blue-800 hover:underline">→ {mapping.needTitle} · {mapping.outcome === "MATCH_EXISTING" ? tr.feedback.matchedExisting : tr.feedback.createdNew}</button> : <p className="mt-1 text-slate-500">{tr.feedback.noNeedFormed}</p>}</div>; })}</div>}
           </div>
           <div className="flex gap-2 px-5 py-4 border-t" style={{ borderColor: "var(--border)" }}>
             <button onClick={onClose} className="px-4 py-2 rounded-md border hover:bg-gray-50"
               style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>{tr.common.close}</button>
             <button onClick={finish} className="flex-1 py-2 rounded-md text-white hover:opacity-90"
-              style={{ background: "#1E3A8A", fontSize: "13px", fontWeight: 500 }}>{tr.feedback.viewNeeds}</button>
+              style={{ background: "#1E3A8A", fontSize: "13px", fontWeight: 500 }}>{result.pending !== null && result.pending > 0 ? tr.matching.openQueue : tr.feedback.viewNeeds}</button>
           </div>
         </>
       )}
@@ -520,14 +566,17 @@ interface FeedbackManagementProps {
   loading: boolean;
   loadError: string | null;
   onRetry: () => void | Promise<void>;
+  onQueryFeedback: (projectId: string, page: number, filters: FeedbackListFilters) => Promise<ListResponse<FeedbackItem>>;
   onRecordFeedback: (payload: FeedbackCreateRequest) => Promise<void>;
-  onImportFeedback: (file: File) => Promise<FeedbackImportResult>;
+  onPreviewImport: (file: File) => Promise<ImportPreviewDto>;
+  onConfirmImport: (request: ImportConfirmationRequest) => Promise<FeedbackImportResult>;
   onLoadFeedbackDetail: (feedbackId: string) => Promise<FeedbackItem>;
   onLoadSimilarFeedback: (feedbackId: string) => Promise<SimilarFeedbackDto[]>;
   onSaveFeedback: (feedbackId: string, content: string, category: FeedbackCategory, isNoise: boolean) => Promise<FeedbackItem>;
   onArchiveFeedback: (feedbackId: string) => Promise<FeedbackItem>;
   onDeleteFeedback: (feedbackId: string) => Promise<void>;
   onOpenNeed?: (needId: string) => void;
+  onOpenMatchingReview?: (target: MatchingTarget) => void;
   onAnalyzeFeedback: (payload: FeedbackAnalysisRequest, signal?: AbortSignal) => Promise<AnalysisRunDto>;
   onNavigate?: (screen: string) => void;
   showAddModal?: boolean;
@@ -541,19 +590,81 @@ interface FeedbackManagementProps {
 }
 
 export function FeedbackManagement({
-  project, feedback, loading, loadError, onRetry,
-  onRecordFeedback, onImportFeedback, onLoadFeedbackDetail, onLoadSimilarFeedback, onSaveFeedback, onArchiveFeedback, onDeleteFeedback, onOpenNeed,
+  project, feedback, loading: parentLoading, loadError: parentError, onRetry, onQueryFeedback,
+  onRecordFeedback, onPreviewImport, onConfirmImport, onLoadFeedbackDetail, onLoadSimilarFeedback, onSaveFeedback, onArchiveFeedback, onDeleteFeedback, onOpenNeed, onOpenMatchingReview,
   onAnalyzeFeedback, onNavigate,
   showAddModal = false, showImportModal = false, showPublicLinkModal = false, showAnalyzeModal = false,
   onCloseAddModal, onCloseImportModal, onClosePublicLinkModal, onCloseAnalyzeModal,
 }: FeedbackManagementProps) {
-  const { tr } = useLanguage();
+  const { tr, lang } = useLanguage();
   const canEdit = project.currentUserRole !== "VIEWER" && project.status !== "Archived";
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All Categories");
-  const [sourceFilter, setSourceFilter] = useState("All Sources");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [feedbackTab, setFeedbackTab] = useState<"active" | "archived">("active");
+  const [params, setParams] = useSearchParams();
+  const activeView = readFeedbackView(params);
+  const [visitedViews, setVisitedViews] = useState<Set<FeedbackView>>(() => new Set([activeView]));
+  useEffect(() => { setVisitedViews((old) => new Set([...old, activeView])); }, [activeView]);
+  const switchView = (view: FeedbackView) => setParams((old) => feedbackViewParams(old, view));
+  const focusImportBatch = params.get("fb_import_id") ?? undefined;
+  const openBatch = (id?: string) => {
+    setSelected(null);
+    setParams((old) => { const next = feedbackViewParams(old, "imports");
+      if (id) next.set("fb_import_id", id); else next.delete("fb_import_id"); return next; });
+  };
+
+  const changeFilters = (values: Record<string, string>) => {
+    setParams((previous) => { const next = new URLSearchParams(previous); next.delete("fb_page");
+      Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value); else next.delete(key); });
+      return next; }, { replace: true });
+    setAnalysisSelection(new Set()); setSelected(null);
+  };
+  const changeFilter = (key: string, value: string) => changeFilters({ [key]: value });
+  const search = params.get("fb_search") ?? "";
+  const categoryFilter = params.get("fb_category") ?? "All Categories";
+  const sourceFilter = params.get("fb_channel") ?? "All Sources";
+  const statusFilter = params.get("fb_status") ?? "All";
+  const feedbackTab = params.get("fb_tab") === "archived" ? "archived" : "active";
+  const dateFrom = params.get("fb_from") ?? "", dateTo = params.get("fb_to") ?? "";
+  const originKind = params.get("fb_origin") ?? "", batchId = params.get("fb_batch") ?? "";
+  const pageValue = Number(params.get("fb_page") ?? 1);
+  const feedbackPage = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const setSearch = (value: string) => changeFilter("fb_search", value);
+  const setCategoryFilter = (value: string) => changeFilter("fb_category", value === "All Categories" ? "" : value);
+  const setSourceFilter = (value: string) => changeFilter("fb_channel", value === "All Sources" ? "" : value);
+  const setStatusFilter = (value: string) => changeFilter("fb_status", value === "All" ? "" : value);
+  const clearFilters = () => { setParams((previous) => { const next = new URLSearchParams(previous); for (const key of [...next.keys()]) if (key.startsWith("fb_") && !["fb_view", "fb_import_id", "fb_exclusion_id"].includes(key)) next.delete(key); return next; }, { replace: true }); setAnalysisSelection(new Set()); setSelected(null); };
+  const setFeedbackPage = (page: number) => { setParams((previous) => { const next = new URLSearchParams(previous); next.set("fb_page", String(page)); return next; }, { replace: true }); setAnalysisSelection(new Set()); setSelected(null); };
+  let window: Pick<FeedbackListFilters, "recorded_from" | "recorded_before"> = {};
+  let invalidWindow = false;
+  try { window = ingestionWindow(dateFrom, dateTo); } catch { invalidWindow = true; }
+  const query: FeedbackListFilters = { ...window, tab: feedbackTab === "archived" ? "ARCHIVED" : "ACTIVE",
+    status: feedbackTab === "active" && statusFilter !== "All" ? statusFilter.toUpperCase() : undefined,
+    search: search.trim() || undefined, channel: sourceFilter !== "All Sources" ? sourceFilter.toUpperCase().replace(/ /g, "_") : undefined,
+    category: categoryFilter !== "All Categories" ? categoryFilter.toUpperCase().replace(/[ -]/g, "_") : undefined,
+    origin_kind: originKind ? originKind as FeedbackListFilters["origin_kind"] : undefined, import_batch_id: batchId || undefined };
+  const queryKey = JSON.stringify([project.id, feedbackPage, query, dateFrom, dateTo]);
+  const [queryResult, setQueryResult] = useState<{ key: string; rows: FeedbackItem[]; total: number } | null>(null);
+  const [queryLoading, setQueryLoading] = useState(true);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const queryTicket = useRef(0);
+  useEffect(() => {
+    const ticket = ++queryTicket.current;
+    if (invalidWindow) { setQueryLoading(false); setQueryError(tr.feedbackFilters.invalid); return; }
+    setQueryLoading(true); setQueryError(null);
+    void onQueryFeedback(project.id, feedbackPage, query).then((response) => {
+      if (ticket !== queryTicket.current) return;
+      const last = Math.max(1, Math.ceil(response.meta.total / 20));
+      if (feedbackPage > last) { setFeedbackPage(last); return; }
+      setQueryResult({ key: queryKey, rows: response.data, total: response.meta.total });
+    }).catch(() => { if (ticket === queryTicket.current) { setQueryResult(null); setQueryError(tr.feedback.loadError); } })
+      .finally(() => { if (ticket === queryTicket.current) setQueryLoading(false); });
+    return () => { queryTicket.current++; };
+  }, [queryKey, onQueryFeedback, feedback, refreshKey]);
+  const filtered = !invalidWindow && queryResult?.key === queryKey ? queryResult.rows : [];
+  const resultTotal = !invalidWindow && queryResult?.key === queryKey ? queryResult.total : 0;
+  const loading = queryLoading || (!invalidWindow && !queryError && queryResult?.key !== queryKey);
+  const loadError = invalidWindow ? tr.feedbackFilters.invalid : queryError;
+  const analysisPool = useMemo(() => [...new Map([...feedback, ...filtered].map((row) => [row.id, row])).values()], [feedback, queryResult, queryKey]);
+  const refreshResults = () => { setRefreshKey((value) => value + 1); void onRetry(); };
   const [selected, setSelected] = useState<FeedbackItem | null>(null);
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<FeedbackItem | null>(null);
@@ -571,17 +682,12 @@ export function FeedbackManagement({
 
   useEffect(() => {
     setAnalysisSelection((current) => {
-      const allowed = new Set(feedback.filter((item) => item.status === "New").map((item) => item.id));
+      const allowed = new Set(analysisPool.filter((item) => item.status === "New" && !item.excluded).map((item) => item.id));
       const next = new Set([...current].filter((id) => allowed.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [feedback]);
+  }, [analysisPool]);
 
-  const [importStep, setImportStep] = useState<"idle" | "uploading" | "done">("idle");
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importResult, setImportResult] = useState<FeedbackImportResult | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const importInputRef = useRef<HTMLInputElement>(null);
 
   const showRecord = showAddModal || localShowRecord;
   const showImport = showImportModal || localShowImport;
@@ -591,11 +697,7 @@ export function FeedbackManagement({
   const closeImport = () => {
     setLocalShowImport(false);
     onCloseImportModal?.();
-    setImportStep("idle");
-    setImportFile(null);
-    setImportResult(null);
-    setImportError(null);
-    if (importInputRef.current) importInputRef.current.value = "";
+
   };
   const closePublicLinkVisible = () => { setShowPublicLink(false); onClosePublicLinkModal?.(); };
 
@@ -610,28 +712,9 @@ export function FeedbackManagement({
   const [recordSubmitError, setRecordSubmitError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
 
-  const newCount = feedback.filter((f) => f.status === "New").length;
-  const analyzedCount = feedback.filter((f) => f.status === "Analyzed").length;
-  const archivedCount = feedback.filter((f) => f.status === "Archived").length;
-
-  const filtered = useMemo(() => {
-    let list = [...feedback];
-    list = list.filter((f) => feedbackTab === "archived" ? f.status === "Archived" : f.status !== "Archived");
-    if (statusFilter === "New") list = list.filter((f) => f.status === "New");
-    else if (statusFilter === "Analyzed") list = list.filter((f) => f.status === "Analyzed");
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter((f) => f.text.toLowerCase().includes(q) || f.id.toLowerCase().includes(q));
-    }
-    if (categoryFilter !== "All Categories") list = list.filter((f) => f.category === categoryFilter);
-    if (sourceFilter !== "All Sources") list = list.filter((f) => f.source === sourceFilter);
-    return list.sort((a, b) => {
-      const statusOrder = { New: 0, Analyzed: 1, Archived: 2 };
-      return statusOrder[a.status] - statusOrder[b.status]
-        || new Date(b.createdAt ?? b.date).getTime() - new Date(a.createdAt ?? a.date).getTime();
-    });
-  }, [feedback, search, categoryFilter, sourceFilter, statusFilter, feedbackTab]);
+  const newCount = filtered.filter((f) => f.status === "New").length;
+  const analyzedCount = filtered.filter((f) => f.status === "Analyzed").length;
+  const archivedCount = filtered.filter((f) => f.status === "Archived").length;
 
   const parseFeedbackDate = (value: string): string | null => {
     const trimmed = value.trim();
@@ -669,8 +752,8 @@ export function FeedbackManagement({
     }
   };
 
-  const handleOpenFeedback = async (item: FeedbackItem) => {
-    if (selected?.id === item.id) {
+  const handleOpenFeedback = async (item: Pick<FeedbackItem, "id">, force = false) => {
+    if (!force && selected?.id === item.id) {
       setSelected(null);
       return;
     }
@@ -696,7 +779,7 @@ export function FeedbackManagement({
   };
 
   const requestAnalyzeSingle = (item: FeedbackItem) => {
-    if (item.status !== "New" || !canEdit) return;
+    if (item.status !== "New" || item.excluded || !canEdit) return;
     setAnalysisSelection(new Set([item.id]));
     setLocalShowAnalyze(true);
   };
@@ -713,78 +796,45 @@ export function FeedbackManagement({
     });
   };
 
-  const selectImportFile = (file: File | null) => {
-    if (!file) return;
-    if (!/\.(csv|xlsx)$/i.test(file.name)) {
-      setImportFile(null);
-      setImportError(tr.feedback.unsupportedImportFile);
-      return;
-    }
-    setImportFile(file);
-    setImportError(null);
-  };
-
-  const handleImport = async () => {
-    if (!importFile) {
-      setImportError(tr.feedback.fileRequired);
-      return;
-    }
-    setImportStep("uploading");
-    setImportError(null);
-    try {
-      const result = await onImportFeedback(importFile);
-      setImportResult(result);
-      setImportStep("done");
-      toast.success(tr.feedback.importedSuccess(result.imported_count));
-    } catch (error) {
-      setImportStep("idle");
-      setImportError(getErrorMessage(error, tr.feedback.importError));
-    }
-  };
 
   return (
     <div className="flex flex-1 overflow-hidden">
       <div className="flex-1 overflow-y-auto">
-        <div className="px-6 py-5">
+        <div className="p-3 sm:px-6 sm:py-5">
 
-          {/* Header */}
-          <div className="flex items-start justify-between mb-5">
-            <div>
-              <h1 style={{ fontSize: "19px", fontWeight: 700, color: "var(--foreground)", letterSpacing: "-0.02em" }}>{tr.feedback.inboxTitle}</h1>
-              <p style={{ fontSize: "13px", color: "var(--muted-foreground)", marginTop: "2px" }}>{tr.feedback.inboxSubtitle}</p>
+          {/* Header and URL-backed workspace tabs */}
+          <header className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">{tr.feedback.inboxTitle}</h1>
+              <p className="mt-1 text-sm text-slate-500">{tr.feedback.inboxSubtitle}</p>
             </div>
-            {canEdit && <div className="flex items-center gap-2">
-              <button onClick={() => setShowPublicLink(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border hover:bg-gray-50 transition-colors whitespace-nowrap"
-                style={{ borderColor: "var(--border)", fontSize: "12.5px", color: "#64748B" }}>
-                <Link2 size={12} /> Public Feedback Link
-              </button>
-              <button onClick={() => setLocalShowImport(true)}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border hover:bg-gray-50 transition-colors whitespace-nowrap"
-                style={{ borderColor: "var(--border)", fontSize: "13px", fontWeight: 500, color: "var(--foreground)" }}>
-                <Upload size={13} style={{ color: "#64748B" }} /> Import
-              </button>
-              <button onClick={openAnalyzeModal}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border hover:bg-gray-50 transition-colors disabled:opacity-50 whitespace-nowrap"
-                style={{ borderColor: "#1E3A8A", fontSize: "13px", fontWeight: 500, color: "#1E3A8A" }}>
-                <Sparkles size={13} style={{ color: "#1E3A8A" }} />
-                {analysisSelection.size ? tr.feedback.analyzeSelected(analysisSelection.size) : tr.feedback.analyze}
-              </button>
-              <button onClick={() => setLocalShowRecord(true)}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-2xl text-white hover:opacity-90 transition-all whitespace-nowrap"
-                style={{ background: "var(--primary)", fontSize: "13px", fontWeight: 500, border: "1.5px solid #60A5FA" }}>
-                <Plus size={14} /> Record Feedback
-              </button>
+            {canEdit && <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => setLocalShowImport(true)} className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Upload size={15} />Import</button>
+              <button onClick={() => setLocalShowRecord(true)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700"><Plus size={15} />{tr.feedbackWorkspace.add}</button>
+              <button onClick={openAnalyzeModal} className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-900"><Sparkles size={15} />{analysisSelection.size ? tr.feedback.analyzeSelected(analysisSelection.size) : tr.feedback.analyze}</button>
+              <button onClick={() => setShowPublicLink(true)} title={tr.feedbackWorkspace.publicLink} aria-label={tr.feedbackWorkspace.publicLink} className="rounded-lg border border-slate-200 p-2.5 text-slate-500"><Link2 size={16} /></button>
             </div>}
-          </div>
-
+          </header>
+          <nav data-feedback-workspace role="tablist" aria-label={tr.feedbackWorkspace.navigation} className="mb-5 flex gap-1 overflow-x-auto border-b border-slate-200" onKeyDown={(event) => {
+            const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>('[role="tab"]')];
+            const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+            const next = event.key === "ArrowRight" ? (index + 1) % links.length : event.key === "ArrowLeft" ? (index + links.length - 1) % links.length : event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : -1;
+            if (next >= 0) { event.preventDefault(); links[next].focus(); links[next].click(); }
+          }}>
+            {feedbackViews.map((view) => <Link key={view} id={`feedback-tab-${view}`} role="tab" aria-selected={activeView === view} aria-controls={`feedback-panel-${view}`} tabIndex={activeView === view ? 0 : -1}
+              to={{ search: `?${feedbackViewParams(params, view)}` }}
+              className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeView === view ? "border-blue-800 bg-blue-50 text-blue-900" : "border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
+              {tr.feedbackWorkspace.tabs[view]}
+            </Link>)}
+          </nav>
+          <section id="feedback-panel-inbox" role="tabpanel" aria-labelledby="feedback-tab-inbox" hidden={activeView !== "inbox"} style={activeView !== "inbox" ? { display: "none" } : undefined}>
           {/* Summary Stats */}
-          <div className="grid grid-cols-4 gap-3 mb-5">
+          <div className="grid grid-cols-2 gap-3 mb-5 xl:grid-cols-4">
             {[
-              { label: tr.feedback.total, value: feedback.length, color: "#1E3A8A", bg: "#EFF6FF", filter: "All" },
-              { label: tr.status.New, value: newCount, color: "#D97706", bg: "#FFFBEB", filter: "New" },
-              { label: tr.status.Analyzed, value: analyzedCount, color: "#059669", bg: "#ECFDF5", filter: "Analyzed" },
-              { label: tr.status.Archived, value: archivedCount, color: "#64748B", bg: "#F1F5F9", filter: "Archived" },
+              { label: tr.feedbackFilters.results, value: resultTotal, color: "#1E3A8A", bg: "#EFF6FF", filter: "All" },
+              { label: `${tr.status.New} · ${tr.feedbackFilters.onPage}`, value: newCount, color: "#D97706", bg: "#FFFBEB", filter: "New" },
+              { label: `${tr.status.Analyzed} · ${tr.feedbackFilters.onPage}`, value: analyzedCount, color: "#059669", bg: "#ECFDF5", filter: "Analyzed" },
+              { label: `${tr.status.Archived} · ${tr.feedbackFilters.onPage}`, value: archivedCount, color: "#64748B", bg: "#F1F5F9", filter: "Archived" },
             ].map((s) => (
               <div key={s.label}
                 className="rounded-xl border p-3.5"
@@ -796,13 +846,13 @@ export function FeedbackManagement({
           </div>
 
           <div className="mb-4 flex items-center gap-1 border-b" style={{ borderColor: "var(--border)" }}>
-            <button onClick={() => { setFeedbackTab("active"); setStatusFilter("All"); }} className="px-3 py-2" style={{ color: feedbackTab === "active" ? "#1E3A8A" : "#64748B", borderBottom: feedbackTab === "active" ? "2px solid #1E3A8A" : "2px solid transparent", fontSize: "12.5px", fontWeight: 600 }}>{tr.feedback.activeTab}</button>
-            <button onClick={() => { setFeedbackTab("archived"); setStatusFilter("All"); }} className="px-3 py-2" style={{ color: feedbackTab === "archived" ? "#1E3A8A" : "#64748B", borderBottom: feedbackTab === "archived" ? "2px solid #1E3A8A" : "2px solid transparent", fontSize: "12.5px", fontWeight: 600 }}>{tr.feedback.archivedTab}</button>
+            <button onClick={() => { changeFilters({ fb_tab: "active", fb_status: "" }); }} className="px-3 py-2" style={{ color: feedbackTab === "active" ? "#1E3A8A" : "#64748B", borderBottom: feedbackTab === "active" ? "2px solid #1E3A8A" : "2px solid transparent", fontSize: "12.5px", fontWeight: 600 }}>{tr.feedback.activeTab}</button>
+            <button onClick={() => { changeFilters({ fb_tab: "archived", fb_status: "" }); }} className="px-3 py-2" style={{ color: feedbackTab === "archived" ? "#1E3A8A" : "#64748B", borderBottom: feedbackTab === "archived" ? "2px solid #1E3A8A" : "2px solid transparent", fontSize: "12.5px", fontWeight: 600 }}>{tr.feedback.archivedTab}</button>
           </div>
 
           {/* Filters */}
-          <div className="flex items-center gap-2 mb-4">
-            <div className="flex items-center gap-2 px-3 py-2 rounded-md border flex-1"
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-md border min-w-[180px] flex-1"
               style={{ borderColor: "var(--border)", background: "#fff" }}>
               <Search size={13} style={{ color: "#94A3B8" }} />
               <input type="text" placeholder={tr.feedback.search} value={search} onChange={(e) => setSearch(e.target.value)}
@@ -815,7 +865,21 @@ export function FeedbackManagement({
               options={["All Categories", ...CATEGORIES]}
               onChange={setCategoryFilter} />
             {feedbackTab === "active" && <SimpleSelect value={statusFilter} options={["All", "New", "Analyzed"]} onChange={setStatusFilter} />}
-            <span style={{ fontSize: "11.5px", color: "#94A3B8", marginLeft: "auto" }}>{filtered.length} records</span>
+            <span style={{ fontSize: "11.5px", color: "#94A3B8", marginLeft: "auto" }}>{resultTotal} · {tr.feedbackFilters.results}</span>
+          </div>
+
+          <div className="mb-4 space-y-2 rounded-lg border border-slate-200 p-3" data-feedback-filters>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.from}<input type="date" aria-label={tr.feedbackFilters.from} value={dateFrom} onChange={(event) => changeFilter("fb_from", event.target.value)} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.to}<input type="date" aria-label={tr.feedbackFilters.to} value={dateTo} onChange={(event) => changeFilter("fb_to", event.target.value)} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.origin}<select aria-label={tr.feedbackFilters.origin} value={originKind} onChange={(event) => { changeFilters({ fb_origin: event.target.value, fb_batch: "" }); }} className="mt-1 block w-full rounded border p-2 text-sm">
+                <option value="">{tr.feedbackFilters.allOrigins}</option><option value="FILE_IMPORT">{tr.feedbackFilters.file}</option><option value="MANUAL">{tr.feedbackFilters.manual}</option><option value="PUBLIC_FORM">{tr.feedbackFilters.public}</option><option value="UNKNOWN">{tr.feedbackFilters.unknown}</option>
+              </select></label>
+              <ImportBatchFilter key={project.id} projectId={project.id} value={batchId} refreshKey={refreshKey} onChange={(value) => { changeFilters({ fb_batch: value, fb_origin: value ? "FILE_IMPORT" : "" }); }} />
+            </div>
+            <p className="text-xs text-slate-500">{tr.feedbackFilters.help} {tr.feedbackFilters.timezone}: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+            {invalidWindow && <p role="alert" className="text-sm text-red-700">{tr.feedbackFilters.invalid}</p>}
+            <div className="flex gap-3"><button onClick={clearFilters} className="text-sm text-blue-800 underline">{tr.feedbackFilters.clear}</button><button onClick={refreshResults} className="text-sm text-blue-800 underline">{tr.feedbackFilters.refresh}</button></div>
           </div>
 
           {analysisSelection.size > 0 && (
@@ -837,22 +901,22 @@ export function FeedbackManagement({
               style={{ background: "var(--card)", borderColor: "var(--border)" }}>
               <p style={{ fontSize: "14px", fontWeight: 500, color: "#64748B" }}>{tr.feedback.loadError}</p>
               <p style={{ fontSize: "12.5px", color: "#94A3B8", marginTop: "4px", marginBottom: "10px" }}>{loadError}</p>
-              <button onClick={() => void onRetry()} style={{ fontSize: "12.5px", color: "#1E3A8A" }}>{tr.feedback.retry}</button>
+              <button onClick={refreshResults} style={{ fontSize: "12.5px", color: "#1E3A8A" }}>{tr.feedback.retry}</button>
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 rounded-xl border"
               style={{ background: "var(--card)", borderColor: "var(--border)" }}>
               <Search size={20} style={{ color: "#CBD5E1", marginBottom: "8px" }} />
               <p style={{ fontSize: "14px", fontWeight: 500, color: "#64748B" }}>{tr.feedback.noFeedback}</p>
-              <button onClick={() => { setSearch(""); setCategoryFilter("All Categories"); setSourceFilter("All Sources"); setStatusFilter("All"); }}
+              <button onClick={clearFilters}
                 style={{ fontSize: "12.5px", color: "#1E3A8A", marginTop: "6px" }}>{tr.feedback.clearFilters}</button>
             </div>
           ) : (
-            <div className="rounded-xl border overflow-hidden" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-              <table className="w-full">
+            <div className="rounded-xl border overflow-x-auto" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+              <table className="w-full min-w-[700px]">
                 <thead>
                   <tr style={{ background: "#F8FAFC", borderBottom: "1px solid var(--border)" }}>
-                    {["ID", tr.feedback.feedbackColumn, tr.common.source, tr.common.date, tr.common.status, tr.feedback.analyze, ""].map((col) => (
+                    {["ID", tr.feedback.feedbackColumn, tr.common.source, tr.feedbackFilters.recordedAt, tr.common.status, tr.feedback.analyze, ""].map((col) => (
                       <th key={col} className="px-4 py-3 text-left" style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", letterSpacing: "0.04em", textTransform: "uppercase" }}>{col}</th>
                     ))}
                   </tr>
@@ -886,7 +950,7 @@ export function FeedbackManagement({
                           {fb.sourceReference && <p style={{ fontSize: "10.5px", color: "#94A3B8", marginTop: "1px" }}>{fb.sourceReference}</p>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span style={{ fontSize: "12px", color: "#64748B" }}>{fb.date}</span>
+                          <span style={{ fontSize: "12px", color: "#64748B" }}>{fb.recordedAt ? new Date(fb.recordedAt).toLocaleString(lang === "VI" ? "vi-VN" : "en-US") : tr.feedbackFilters.unknownDate}</span>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
@@ -898,9 +962,9 @@ export function FeedbackManagement({
                           {fb.status === "New" ? <button
                             role="switch"
                             aria-checked={analysisSelection.has(fb.id)}
-                            disabled={!canEdit || fb.status !== "New"}
-                            aria-disabled={!canEdit || fb.status !== "New"}
-                            onClick={(event) => { event.stopPropagation(); if (canEdit && fb.status === "New") toggleAnalysisSelection(fb.id); }}
+                            disabled={!canEdit || fb.status !== "New" || fb.excluded}
+                            aria-disabled={!canEdit || fb.status !== "New" || fb.excluded}
+                            onClick={(event) => { event.stopPropagation(); if (canEdit && fb.status === "New" && !fb.excluded) toggleAnalysisSelection(fb.id); }}
                             className="relative h-5 w-9 rounded-full transition-colors disabled:opacity-40"
                             style={{ background: analysisSelection.has(fb.id) ? "#1E3A8A" : "#CBD5E1" }}
                             title={tr.feedback.selectForAnalysis}
@@ -915,7 +979,7 @@ export function FeedbackManagement({
                             </button>
                             {openActionMenu === fb.id && <div className="absolute right-0 top-8 z-30 w-40 rounded-lg border bg-white py-1 shadow-lg" style={{ borderColor: "var(--border)" }} onClick={(e) => e.stopPropagation()}>
                               <button onClick={() => { setOpenActionMenu(null); void handleOpenFeedback(fb); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{tr.feedback.viewDetails}</button>
-                              {canEdit && fb.status === "New" && <button onClick={() => { setOpenActionMenu(null); void handleOpenFeedback(fb); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{tr.common.edit}</button>}
+                              {canEdit && fb.status === "New" && !fb.excluded && <button onClick={() => { setOpenActionMenu(null); void handleOpenFeedback(fb); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{tr.common.edit}</button>}
                               {canEdit && fb.status !== "Archived" && <button onClick={() => { setOpenActionMenu(null); setArchiveTarget(fb); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{tr.feedback.archive}</button>}
                               {canEdit && <button onClick={() => { setOpenActionMenu(null); setDeleteTarget(fb); }} className="block w-full px-3 py-2 text-left text-xs text-red-600 hover:bg-red-50">{tr.common.delete}</button>}
                             </div>}
@@ -928,20 +992,39 @@ export function FeedbackManagement({
               </table>
               <div className="flex items-center justify-between px-4 py-2.5 border-t" style={{ borderColor: "var(--border)", background: "#F8FAFC" }}>
                 <span style={{ fontSize: "12px", color: "#94A3B8" }}>
-                  Showing {filtered.length} / {feedback.filter(f => f.status !== "Archived").length} records
+                  {tr.feedbackFilters.page(feedbackPage, Math.max(1, Math.ceil(resultTotal / 20)), resultTotal)}
                 </span>
               </div>
             </div>
           )}
+      <nav className="flex justify-end items-center gap-3 border-t p-3" aria-label={tr.feedbackFilters.results}>
+        <button disabled={loading || feedbackPage <= 1} onClick={() => setFeedbackPage(feedbackPage - 1)} className="rounded border px-3 py-2 text-sm disabled:opacity-40">{tr.common.previous}</button>
+        <span className="text-xs">{tr.feedbackFilters.page(feedbackPage, Math.max(1, Math.ceil(resultTotal / 20)), resultTotal)}</span>
+        <button disabled={loading || feedbackPage * 20 >= resultTotal} onClick={() => setFeedbackPage(feedbackPage + 1)} className="rounded border px-3 py-2 text-sm disabled:opacity-40">{tr.common.next}</button>
+      </nav>
+
+
+          </section>
+          <section id="feedback-panel-imports" role="tabpanel" aria-labelledby="feedback-tab-imports" hidden={activeView !== "imports"} style={activeView !== "imports" ? { display: "none" } : undefined}>
+            {(visitedViews.has("imports") || activeView === "imports") && <FeedbackImportHistory key={project.id} projectId={project.id} canEdit={canEdit} focusBatchId={focusImportBatch}
+              onSelectBatch={openBatch} onClose={() => switchView("inbox")} onUndone={async () => { setSelected(null); setOpenActionMenu(null); await onRetry(); setRefreshKey((v) => v + 1); }} />}
+          </section>
+          <section id="feedback-panel-contradictions" role="tabpanel" aria-labelledby="feedback-tab-contradictions" hidden={activeView !== "contradictions"} style={activeView !== "contradictions" ? { display: "none" } : undefined}>
+            {(visitedViews.has("contradictions") || activeView === "contradictions") && <FeedbackContradictions key={project.id} projectId={project.id} canEdit={canEdit} onUpdated={() => { setSelected(null); setRefreshKey((v) => v + 1); void onRetry(); }} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} />}
+          </section>
+          <section id="feedback-panel-excluded" role="tabpanel" aria-labelledby="feedback-tab-excluded" hidden={activeView !== "excluded"} style={activeView !== "excluded" ? { display: "none" } : undefined}>
+            {(visitedViews.has("excluded") || activeView === "excluded") && <ExcludedFeedback key={project.id} projectId={project.id} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} onOpenBatch={openBatch} />}
+          </section>
         </div>
       </div>
 
       {/* Detail Drawer */}
-      {selected && (
+      {selected && selected.projectId === project.id && (
         <FeedbackDetail
           item={selected}
           onClose={() => setSelected(null)}
           onArchive={() => setArchiveTarget(selected)}
+          onOpenImportBatch={openBatch}
           onSave={async (text, category, isNoise) => {
             const updated = await onSaveFeedback(selected.id, text, category, isNoise);
             setSelected(updated);
@@ -949,8 +1032,9 @@ export function FeedbackManagement({
           onAnalyze={() => requestAnalyzeSingle(selected)}
           similar={similarFeedback}
           similarLoading={similarLoading}
-          readOnly={!canEdit}
+          readOnly={!canEdit || Boolean(selected.excluded)}
           onOpenNeed={onOpenNeed}
+          onOpenMatchingReview={onOpenMatchingReview}
         />
       )}
 
@@ -1057,70 +1141,20 @@ export function FeedbackManagement({
         </Modal>
       )}
 
-      {/* Import Modal */}
-      {showImport && (
-        <Modal title={tr.feedback.importTitle} subtitle={tr.feedback.importSubtitle} onClose={closeImport}>
-          <div className="px-5 py-5">
-            {importStep === "idle" && (
-              <div>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  className="hidden"
-                  onChange={(event) => selectImportFile(event.target.files?.[0] ?? null)}
-                />
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  className="w-full border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center mb-4 hover:bg-blue-50 transition-colors"
-                  style={{ borderColor: "#BFDBFE" }}
-                >
-                  <Upload size={24} style={{ color: "#1E3A8A", marginBottom: "8px" }} />
-                  <p style={{ fontSize: "13.5px", fontWeight: 500, color: "var(--foreground)", marginBottom: "4px" }}>{tr.feedback.selectImportFile}</p>
-                  <p style={{ fontSize: "12px", color: "#94A3B8" }}>{tr.feedback.importHint}</p>
-                </button>
-                {importFile && (
-                  <div className="mb-3 rounded-md border px-3 py-2" style={{ borderColor: "var(--border)", fontSize: "12.5px", color: "#475569" }}>
-                    {tr.feedback.selectedFile}: {importFile.name}
-                  </div>
-                )}
-                {importError && (
-                  <p className="mb-3 rounded-md px-3 py-2" style={{ background: "#FEF2F2", color: "#B91C1C", fontSize: "12px" }}>{importError}</p>
-                )}
-                <div className="flex justify-end gap-2">
-                  <button onClick={closeImport} className="rounded-md border px-3 py-2" style={{ borderColor: "var(--border)", color: "#475569", fontSize: "12px" }}>{tr.common.cancel}</button>
-                  <button onClick={() => void handleImport()} disabled={!importFile} className="rounded-md px-3 py-2 text-white disabled:opacity-50" style={{ background: "var(--primary)", fontSize: "12px", fontWeight: 600 }}>{tr.feedback.importFile}</button>
-                </div>
-              </div>
-            )}
-            {importStep === "uploading" && (
-              <div className="flex flex-col items-center py-8">
-                <Loader size={28} className="animate-spin mb-4" style={{ color: "#1E3A8A" }} />
-                <p style={{ fontSize: "14px", fontWeight: 500, color: "var(--foreground)", marginBottom: "4px" }}>{tr.feedback.importingFile(importFile?.name ?? "")}</p>
-                <p style={{ fontSize: "12.5px", color: "#94A3B8" }}>{tr.feedback.importingHint}</p>
-              </div>
-            )}
-            {importStep === "done" && (
-              <div className="flex flex-col items-center py-8">
-                <CheckCircle size={28} style={{ color: "#059669", marginBottom: "8px" }} />
-                <p style={{ fontSize: "14px", fontWeight: 600, color: "#059669" }}>{tr.feedback.importDone}</p>
-                <p style={{ fontSize: "12.5px", color: "#94A3B8", marginTop: "4px" }}>{tr.feedback.importedSuccess(importResult?.imported_count ?? 0)}</p>
-                <button onClick={closeImport} className="mt-4 rounded-md border px-3 py-2" style={{ borderColor: "var(--border)", color: "#475569", fontSize: "12px" }}>{tr.feedback.close}</button>
-              </div>
-            )}
-          </div>
-        </Modal>
-      )}
+      {showImport && <FeedbackImportPreview key={project.id} onPreview={onPreviewImport} onConfirm={onConfirmImport}
+        onClose={closeImport} onImported={(result) => { setRefreshKey((value) => value + 1); toast.success(tr.feedback.importedSuccess(result.imported_count)); }}
+        onOpenBatch={(id) => { closeImport(); openBatch(id); }} />}
 
       {/* Analyze Modal */}
       {showAnalyze && (
         <AnalyzeModal
-          feedback={feedback}
+          feedback={analysisPool}
           selectedIds={analysisSelection}
           onSelectedIdsChange={setAnalysisSelection}
           onClose={() => { setLocalShowAnalyze(false); onCloseAnalyzeModal?.(); }}
           onRun={onAnalyzeFeedback}
+          onOpenNeed={onOpenNeed}
+          onOpenMatchingReview={onOpenMatchingReview}
           onViewNeeds={() => { setLocalShowAnalyze(false); onCloseAnalyzeModal?.(); onNavigate?.("user-needs"); }}
         />
       )}

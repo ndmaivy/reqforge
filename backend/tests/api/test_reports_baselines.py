@@ -131,6 +131,7 @@ def test_live_report_aggregates_approved_traceability_and_open_issues(client):
     report = response.json()["data"]
     assert report["feedback"] == {
         "total": 2,
+        "excluded": 0,
         "by_status": {"NEW": 1, "ANALYZED": 1, "ARCHIVED": 0},
         "by_source": {"INTERVIEW": 1, "SURVEY": 1},
     }

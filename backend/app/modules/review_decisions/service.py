@@ -26,22 +26,21 @@ def snapshot_user_need(need: Any) -> dict[str, Any]:
 
 
 def snapshot_requirement(requirement: Any) -> dict[str, Any]:
+    from app.modules.requirements.versions import binding
+
     return {
         "id": str(requirement.id),
         "title": requirement.title,
         "description": requirement.description,
         "type": requirement.type.value,
         "status": requirement.status.value,
+        "requirement_version": binding(getattr(requirement, "_version_head", None)),
         "generated_by": requirement.generated_by.value,
         "source_type": requirement.source_type.value,
         "source_reference": requirement.source_reference,
-        "confidence": (
-            str(requirement.confidence) if requirement.confidence is not None else None
-        ),
+        "confidence": (str(requirement.confidence) if requirement.confidence is not None else None),
         "source_analysis_run_id": (
-            str(requirement.source_analysis_run_id)
-            if requirement.source_analysis_run_id
-            else None
+            str(requirement.source_analysis_run_id) if requirement.source_analysis_run_id else None
         ),
     }
 
@@ -128,7 +127,8 @@ class ReviewDecisionService:
             .limit(page_size)
         )
         items = list(session.scalars(statement))
-        total = session.scalar(
-            select(func.count()).select_from(ReviewDecisionEvent).where(*filters)
-        ) or 0
+        total = (
+            session.scalar(select(func.count()).select_from(ReviewDecisionEvent).where(*filters))
+            or 0
+        )
         return items, int(total)

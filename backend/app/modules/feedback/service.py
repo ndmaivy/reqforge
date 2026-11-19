@@ -4,16 +4,29 @@ import csv
 import io
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from openpyxl import load_workbook
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import FeedbackNotFound, ImportFileError, InvalidStateTransition
-from app.db.models import Feedback, FeedbackNeedLink, FeedbackSimilarityLink, ValidationEvidenceLink
+from app.core.exceptions import (
+    FeedbackNotFound,
+    ImportFileError,
+    InvalidFeedbackFilter,
+    InvalidStateTransition,
+)
+from app.db.models import (
+    Feedback,
+    FeedbackImportBatch,
+    FeedbackNeedLink,
+    FeedbackSimilarityLink,
+    ValidationEvidenceLink,
+)
 from app.db.models.enums import FeedbackStatus, ProjectRole
+from app.modules.feedback.filtering import utc_window
+from app.modules.feedback.import_batches import ImportBatchService
 from app.modules.feedback.normalizer import normalize_feedback_content
 from app.modules.feedback.repository import FeedbackRepository
 from app.modules.feedback.schemas import FeedbackCreate, FeedbackUpdate
@@ -50,6 +63,53 @@ class FeedbackService:
         self.projects.get(project_id, user_id, minimum_role)
         return feedback
 
+    def describe_origin(self, feedback: Feedback) -> dict:
+        """Read-only projection of saved provenance for an already authorized Feedback.
+
+        The editable source/channel and created_at never prove an import or its time.
+        Original membership gives an ordinal, not the physical CSV/worksheet row.
+        """
+        if feedback.import_batch_id is not None:
+            batch = self.session.scalar(
+                select(FeedbackImportBatch).where(
+                    FeedbackImportBatch.id == feedback.import_batch_id,
+                    FeedbackImportBatch.project_id == feedback.project_id,
+                    FeedbackImportBatch.status == "ACTIVE",
+                )
+            )
+            if batch is None:
+                return {"kind": "UNKNOWN"}
+            positions = [
+                index + 1
+                for index, identifier in enumerate(batch.feedback_ids)
+                if identifier == str(feedback.id)
+            ]
+            if len(positions) != 1:
+                return {"kind": "UNKNOWN"}
+            origin = {"kind": "FILE_IMPORT", "import_batch": batch, "batch_position": positions[0]}
+            saved = next(
+                (
+                    row
+                    for row in (batch.source_snapshot or {}).get("rows", [])
+                    if row.get("feedback_id") == str(feedback.id)
+                ),
+                None,
+            )
+            if saved:
+                origin.update(
+                    location=saved.get("location"),
+                    extracted_content=saved.get("extracted_content"),
+                    was_edited=saved.get("was_edited"),
+                )
+            return origin
+        if feedback.public_form_id is not None or (feedback.public_submission_key or "").strip():
+            return {"kind": "PUBLIC_FORM"}
+        # Audited writes: manual create sets submitted_by_id; pre-batch import did not.
+        # Public submissions do not set it. Never guess MANUAL from missing batch alone.
+        if feedback.submitted_by_id is not None:
+            return {"kind": "MANUAL"}
+        return {"kind": "UNKNOWN"}
+
     def list(
         self,
         project_id: UUID,
@@ -64,8 +124,22 @@ class FeedbackService:
         date_from: datetime | None = None,
         date_to: datetime | None = None,
         user_id: UUID | None = None,
+        *,
+        recorded_from: datetime | None = None,
+        recorded_before: datetime | None = None,
+        import_batch_id: UUID | None = None,
+        origin_kind: str | None = None,
+        tab: str | None = None,
+        channel: str | None = None,
     ) -> tuple[list[Feedback], int]:
         self.projects.get(project_id, user_id)
+        recorded_from, recorded_before = utc_window(recorded_from, recorded_before)
+        if import_batch_id is not None:
+            ImportBatchService(self.session).get(project_id, import_batch_id, user_id)
+            if origin_kind not in (None, "FILE_IMPORT"):
+                raise InvalidFeedbackFilter(
+                    "Import batch cannot be combined with a non-file origin"
+                )
         return self.repository.list(
             project_id,
             page,
@@ -78,6 +152,12 @@ class FeedbackService:
             search,
             date_from,
             date_to,
+            recorded_from,
+            recorded_before,
+            import_batch_id,
+            origin_kind,
+            tab,
+            channel,
         )
 
     def update(
@@ -85,6 +165,8 @@ class FeedbackService:
     ) -> Feedback:
         feedback = self.get(project_id, feedback_id, user_id, ProjectRole.EDITOR)
         self.session.refresh(feedback, with_for_update=True)
+        if feedback.exclusion is not None:
+            raise InvalidStateTransition("Excluded feedback is preserved and cannot be edited")
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition("Only new feedback can be edited")
         for field, value in payload.model_dump(exclude_unset=True).items():
@@ -112,7 +194,7 @@ class FeedbackService:
             raise ImportFileError("Only .csv and .xlsx files are supported")
         if not rows:
             raise ImportFileError("The import file contains no data rows")
-        created: list[Feedback] = []
+        validated: list[dict] = []
         errors: list[dict[str, object]] = []
         for row_number, row in enumerate(rows, start=2):
             if self._is_empty_row(row):
@@ -130,18 +212,48 @@ class FeedbackService:
                 )
                 values = payload.model_dump()
                 values["content"] = normalize_feedback_content(values["content"])
-                created.append(self.repository.create(Feedback(project_id=project_id, **values)))
+                validated.append(values)
             except ValidationError as exc:
                 errors.append({"row": row_number, "errors": exc.errors()})
         if errors:
             self.session.rollback()
             raise ImportFileError("One or more import rows are invalid", {"rows": errors})
-        if not created:
+        if not validated:
             raise ImportFileError("The import file contains no valid feedback rows")
-        self.session.commit()
-        for item in created:
-            self.session.refresh(item)
-        return created
+        name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+        if len(name) > 255:
+            raise ImportFileError("Import filename must be at most 255 characters")
+        batch_id = uuid4()
+        created = [
+            Feedback(
+                id=uuid4(),
+                project_id=project_id,
+                import_batch_id=batch_id,
+                submitted_by_id=user_id,
+                **values,
+            )
+            for values in validated
+        ]
+        batch = FeedbackImportBatch(
+            id=batch_id,
+            project_id=project_id,
+            filename=name,
+            imported_by_id=user_id,
+            imported_count=len(created),
+            created_at=datetime.now(UTC),
+            feedback_ids=[str(item.id) for item in created],
+        )
+        try:
+            self.session.add(batch)
+            self.session.flush()
+            self.session.add_all(created)
+            self.session.commit()
+            for item in created:
+                self.session.refresh(item)
+            return created
+        except Exception:
+            self.session.rollback()
+            raise
 
     @staticmethod
     def _is_empty_row(row: dict[str, object]) -> bool:
@@ -190,6 +302,20 @@ class FeedbackService:
     def delete(self, project_id: UUID, feedback_id: UUID, user_id: UUID) -> None:
         feedback = self.get(project_id, feedback_id, user_id, ProjectRole.EDITOR)
         self.session.refresh(feedback, with_for_update=True)
+        from app.db.models import FeedbackConflictCase
+
+        if (
+            self.session.scalar(
+                select(FeedbackConflictCase.id)
+                .where(
+                    (FeedbackConflictCase.feedback_a_id == feedback_id)
+                    | (FeedbackConflictCase.feedback_b_id == feedback_id)
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise InvalidStateTransition("Feedback with conflict review history cannot be deleted")
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition(
                 "Feedback that has been analyzed or archived cannot be deleted; archive it instead"

@@ -10,6 +10,7 @@ from app.api.dependencies import get_current_user, get_session
 from app.api.schemas import DataResponse, ListResponse, PageMeta
 from app.db.models import User
 from app.db.models.enums import AnalysisStatus, AnalysisType, IssueStatus
+from app.modules.analysis.need_matching.policy import configured_policy
 from app.modules.analysis.schemas import (
     AnalysisAcceptedResponse,
     AnalysisRunResponse,
@@ -61,6 +62,7 @@ def analyze_feedback(
         current_user.id,
         idempotency_key,
         request.app.state.settings.analysis_max_attempts,
+        matching_policy=configured_policy(request.app.state.settings),
     )
     request.app.state.analysis_worker.wake()
     return _accepted(run, reused)

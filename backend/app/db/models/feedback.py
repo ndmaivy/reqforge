@@ -3,7 +3,17 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -14,6 +24,14 @@ from app.db.models.mixins import TimestampMixin
 class Feedback(TimestampMixin, Base):
     __tablename__ = "feedback"
     __table_args__ = (
+        UniqueConstraint("id", "project_id", name="uq_feedback_id_project"),
+        ForeignKeyConstraint(
+            ["import_batch_id", "project_id"],
+            ["feedback_import_batches.id", "feedback_import_batches.project_id"],
+            ondelete="RESTRICT",
+            name="fk_feedback_import_batch_project",
+        ),
+        Index("ix_feedback_import_batch_id", "import_batch_id"),
         Index("ix_feedback_project_id", "project_id"),
         Index("ix_feedback_status", "status"),
         Index("ix_feedback_category", "category"),
@@ -26,6 +44,7 @@ class Feedback(TimestampMixin, Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    import_batch_id: Mapped[UUID | None] = mapped_column(nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str | None] = mapped_column(String(255))
     user_segment: Mapped[str | None] = mapped_column(String(255))
@@ -53,6 +72,9 @@ class Feedback(TimestampMixin, Base):
     archived_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     project: Mapped[Project] = relationship(back_populates="feedback_items")
+    exclusion: Mapped[FeedbackExclusion | None] = relationship(
+        "FeedbackExclusion", uselist=False, lazy="selectin", viewonly=True
+    )
     need_links: Mapped[list[FeedbackNeedLink]] = relationship(back_populates="feedback")
     similarity_links_low: Mapped[list[FeedbackSimilarityLink]] = relationship(
         foreign_keys="FeedbackSimilarityLink.feedback_low_id", back_populates="feedback_low"
@@ -62,6 +84,7 @@ class Feedback(TimestampMixin, Base):
     )
 
 
+from app.db.models.feedback_conflict import FeedbackExclusion  # noqa: E402
 from app.db.models.feedback_need_link import FeedbackNeedLink  # noqa: E402
 from app.db.models.feedback_similarity_link import FeedbackSimilarityLink  # noqa: E402
 from app.db.models.project import Project  # noqa: E402

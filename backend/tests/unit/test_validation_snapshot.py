@@ -118,6 +118,7 @@ def test_requirement_lock_compiles_for_postgres_and_refreshes_cached_state(publi
     if publication:
         RequirementRepository(session).lock_validation_publication(uuid4())
     else:
+        session.execute.return_value.first.return_value = None
         RequirementRepository(session).get(uuid4(), with_traceability=True, for_update=True)
     statement = session.scalar.call_args.args[0]
     assert "FOR UPDATE" in str(statement.compile(dialect=postgresql.dialect()))

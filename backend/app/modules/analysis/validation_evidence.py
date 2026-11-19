@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Feedback, Requirement, UserNeed
 from app.db.models.enums import FeedbackStatus
+from app.modules.feedback.eligibility import eligible_feedback
 
 RETRIEVAL_ALGORITHM_VERSION = "lexical_dice_v1"
 RETRIEVAL_METHOD = RETRIEVAL_ALGORITHM_VERSION
@@ -51,6 +52,7 @@ def retrieve_validation_evidence(
             .where(
                 Feedback.project_id == project_id,
                 Feedback.status != FeedbackStatus.ARCHIVED,
+                eligible_feedback(),
             )
         )
     )

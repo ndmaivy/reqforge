@@ -16,6 +16,7 @@ from app.db.models import (
     UserNeed,
 )
 from app.db.models.enums import AnalysisStatus, AnalysisType
+from app.modules.requirements.versions import attach, read_statement
 
 
 class ReportRepository:
@@ -52,7 +53,7 @@ class ReportRepository:
             )
             .order_by(Requirement.created_at.asc(), Requirement.id.asc())
         )
-        return list(self.session.scalars(statement))
+        return [attach(*row) for row in self.session.execute(read_statement(statement))]
 
     def completed_validation_runs(self, project_id: UUID) -> list[AnalysisRun]:
         statement = (

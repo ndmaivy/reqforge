@@ -285,6 +285,7 @@ interface UserNeedsProps {
   onSelectNeed: (id: string | null) => void;
   onSearchNeeds?: (query: string) => Promise<void>;
   readOnly?: boolean;
+  onOpenMatchingReview?: () => void;
 }
 
 export function UserNeeds({
@@ -303,6 +304,7 @@ export function UserNeeds({
   routeNeedId,
   onSelectNeed,
   onSearchNeeds,
+  onOpenMatchingReview,
   readOnly = false,
 }: UserNeedsProps) {
   const { tr, lang } = useLanguage();
@@ -466,6 +468,7 @@ export function UserNeeds({
             <div>
               <h1 style={{ fontSize: "19px", fontWeight: 600, color: "var(--foreground)", letterSpacing: "-0.02em" }}>{tr.userNeeds.title}</h1>
               <p style={{ fontSize: "13px", color: "var(--muted-foreground)", marginTop: "2px" }}>{tr.userNeeds.subtitle}</p>
+              <button onClick={onOpenMatchingReview} className="mt-2 text-sm text-blue-800 underline">{tr.matching.openQueue}</button>
             </div>
           </div>
 

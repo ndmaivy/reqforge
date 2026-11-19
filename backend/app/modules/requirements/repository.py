@@ -24,6 +24,7 @@ from app.db.models.enums import (
     ReviewDecision,
     ReviewSubjectType,
 )
+from app.modules.requirements.versions import attach, read_statement
 
 
 class RequirementRepository:
@@ -37,10 +38,20 @@ class RequirementRepository:
     def get(
         self, requirement_id: UUID, with_traceability: bool = False, for_update: bool = False
     ) -> Requirement | None:
-        statement = select(Requirement).where(Requirement.id == requirement_id)
         if for_update:
-            # Refresh a previously loaded object after waiting for a concurrent writer.
-            statement = statement.with_for_update().execution_options(populate_existing=True)
+            # Lock first, then read the head in a fresh statement after any wait.
+            # A joined SELECT FOR UPDATE can retain the pre-wait MVCC view of a new version.
+            locked = self.session.scalar(
+                select(Requirement)
+                .where(Requirement.id == requirement_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked is None:
+                return None
+        statement = read_statement(
+            select(Requirement).where(Requirement.id == requirement_id)
+        ).options(selectinload(Requirement.need_links))
         if with_traceability:
             statement = statement.options(
                 selectinload(Requirement.need_links)
@@ -49,7 +60,8 @@ class RequirementRepository:
                 .selectinload(FeedbackNeedLink.feedback),
                 selectinload(Requirement.issues),
             )
-        return self.session.scalar(statement)
+        row = self.session.execute(statement).first()
+        return attach(*row) if row else None
 
     def list(
         self,
@@ -79,9 +91,17 @@ class RequirementRepository:
             filters.append(open_issue)
         elif has_open_issues is False:
             filters.append(~open_issue)
-        statement = select(Requirement).where(*filters).order_by(Requirement.created_at.desc())
+        statement = (
+            select(Requirement)
+            .where(*filters)
+            .options(selectinload(Requirement.need_links))
+            .order_by(Requirement.created_at.desc())
+        )
         items = list(
-            self.session.scalars(statement.offset((page - 1) * page_size).limit(page_size))
+            attach(*row)
+            for row in self.session.execute(
+                read_statement(statement).offset((page - 1) * page_size).limit(page_size)
+            )
         )
         total = (
             self.session.scalar(select(func.count()).select_from(Requirement).where(*filters)) or 0

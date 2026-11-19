@@ -10,7 +10,7 @@ import type { Lang } from "../i18n/translations";
 import type { AuthUser } from "../../types/auth";
 
 type Mode = "light" | "dark";
-type Screen = "dashboard" | "feedback" | "user-needs" | "requirements" | "analysis" | "reports" | "settings";
+type Screen = import("../../utils/routing").WorkspaceScreen;
 
 const LANGS: { code: Lang; label: string; native: string; flag: string }[] = [
   { code: "EN", label: "English", native: "English", flag: "🇺🇸" },
@@ -34,7 +34,7 @@ function userInitials(fullName: string): string {
 }
 
 export function TopBar({ project, activeScreen, user, onLogout }: TopBarProps) {
-  const { needId, requirementId } = useParams();
+  const { needId, requirementId, proposalId } = useParams();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -72,6 +72,7 @@ export function TopBar({ project, activeScreen, user, onLogout }: TopBarProps) {
     "user-needs": tr.nav.userNeeds,
     requirements: tr.nav.requirements,
     analysis: tr.nav.analysis,
+    "matching-review": tr.matching.nav,
     reports: tr.nav.reports,
     settings: tr.nav.settings,
   };
@@ -99,9 +100,9 @@ export function TopBar({ project, activeScreen, user, onLogout }: TopBarProps) {
             </Link>
             <ChevronRight size={11} style={{ color: "#E2E8F0" }} />
             <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#1E3A8A", whiteSpace: "nowrap" }}>
-              {needId || requirementId ? <Link to={projectPath(project.id, activeScreen)}>{screenLabels[activeScreen]}</Link> : screenLabels[activeScreen]}
+              {needId || requirementId || proposalId ? <Link to={projectPath(project.id, activeScreen)}>{screenLabels[activeScreen]}</Link> : screenLabels[activeScreen]}
             </span>
-            {(needId || requirementId) && <><ChevronRight size={11} style={{ color: "#E2E8F0" }} /><span className="text-xs font-semibold text-blue-900">{requirementId ? tr.requirements.detailBreadcrumb : tr.routing.needDetail}</span></>}
+            {(needId || requirementId || proposalId) && <><ChevronRight size={11} style={{ color: "#E2E8F0" }} /><span className="text-xs font-semibold text-blue-900">{proposalId ? tr.matching.detail : requirementId ? tr.requirements.detailBreadcrumb : tr.routing.needDetail}</span></>}
           </>
         ) : (
           <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#1E3A8A", whiteSpace: "nowrap" }}>

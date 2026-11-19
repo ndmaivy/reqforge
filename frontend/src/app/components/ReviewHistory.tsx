@@ -69,6 +69,7 @@ function proposalRows(
     generated_by: review.generatedBy,
     source_type: review.sourceType,
     source_reference: tr.common.reference,
+    requirement_version: tr.versions.reviewVersion,
   };
   const hiddenFields = new Set(["id", "confidence", "source_analysis_run_id"]);
   return Object.entries(snapshot)
@@ -76,7 +77,13 @@ function proposalRows(
     .map(([key, value]) => {
       const label = fieldLabels[key] ?? key.replaceAll("_", " ");
       let displayValue: string;
-      if (key === "status") {
+      if (key === "requirement_version" && typeof value === "object" && !Array.isArray(value)) {
+        const binding = value as Record<string, unknown>;
+        displayValue = binding.binding === "EXACT_SNAPSHOT" && typeof binding.version_number === "number"
+          && Number.isSafeInteger(binding.version_number) && binding.version_number > 0
+          ? tr.versions.version(binding.version_number)
+          : binding.binding === "UNVERSIONED_AT_CAPTURE" ? tr.versions.unversioned : tr.versions.unknown;
+      } else if (key === "status") {
         const statusKey = getReviewStatusKey(String(value));
         displayValue = (tr.status as Record<string, string>)[statusKey] ?? statusKey;
       } else if (typeof value === "string" && /^[A-Z][A-Z0-9_]+$/.test(value)) {

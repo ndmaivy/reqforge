@@ -31,7 +31,7 @@ export function Dashboard({ project, feedback, needs, requirements, activities, 
   const openIssues = requirements.reduce((s, r) => s + r.issueCount, 0);
   const confirmedNeeds = needs.filter((n) => n.status === "Confirmed").length;
 
-  const newFeedback = feedback.filter((f) => f.status === "New").length;
+  const newFeedback = feedback.filter((f) => f.status === "New" && !f.excluded).length;
 
   const kpis = [
     { label: tr.nav.feedback, value: feedback.length, delta: `${newFeedback} ${tr.dashboard.new.toLowerCase()}`, icon: MessageSquare, color: "#1E3A8A", bg: "#EFF6FF", screen: "feedback" },

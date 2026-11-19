@@ -3,6 +3,13 @@
 from app.db.models.analysis_run import AnalysisRun
 from app.db.models.consistency_finding import ConsistencyFinding
 from app.db.models.feedback import Feedback
+from app.db.models.feedback_conflict import (
+    FeedbackConflictCase,
+    FeedbackConflictReviewEvent,
+    FeedbackExclusion,
+)
+from app.db.models.feedback_import_batch import FeedbackImportBatch
+from app.db.models.feedback_matching_proposal import FeedbackMatchingProposal
 from app.db.models.feedback_need_link import FeedbackNeedLink
 from app.db.models.feedback_similarity_link import FeedbackSimilarityLink
 from app.db.models.need_requirement_link import NeedRequirementLink
@@ -12,6 +19,7 @@ from app.db.models.public_feedback_form import PublicFeedbackForm
 from app.db.models.requirement import Requirement
 from app.db.models.requirement_baseline import RequirementBaseline
 from app.db.models.requirement_issue import RequirementIssue
+from app.db.models.requirement_version import RequirementVersion
 from app.db.models.review_decision_event import ReviewDecisionEvent
 from app.db.models.user import User
 from app.db.models.user_need import UserNeed
@@ -22,6 +30,11 @@ __all__ = [
     "AnalysisRun",
     "ConsistencyFinding",
     "Feedback",
+    "FeedbackConflictCase",
+    "FeedbackConflictReviewEvent",
+    "FeedbackExclusion",
+    "FeedbackImportBatch",
+    "FeedbackMatchingProposal",
     "FeedbackNeedLink",
     "FeedbackSimilarityLink",
     "NeedRequirementLink",
@@ -31,6 +44,7 @@ __all__ = [
     "Requirement",
     "RequirementBaseline",
     "RequirementIssue",
+    "RequirementVersion",
     "ReviewDecisionEvent",
     "User",
     "UserNeed",

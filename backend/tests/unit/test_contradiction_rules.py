@@ -1,0 +1,105 @@
+"""Deterministic CON-01 rules, isolated from matching policy and AI providers."""
+
+import unicodedata
+from uuid import UUID
+
+import pytest
+
+from app.db.models import Feedback
+from app.db.models.enums import FeedbackStatus
+from app.modules.feedback.contradictions import detect_pairs, recognize_intent
+
+
+def feedback(index, content, **kwargs):
+    return Feedback(id=UUID(int=index), content=content, status=FeedbackStatus.NEW, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "positive,negative",
+    [
+        ("Cho phép đăng nhập Google.", "Không cho phép đăng nhập Google."),
+        ("Cho phép đăng nhập bằng Google", "Cấm đăng nhập bằng tài khoản Google"),
+        ("Tôi muốn đăng nhập bằng Google", "Tôi không muốn đăng nhập bằng Google"),
+        ("Cho phép người dùng đăng nhập Google", "Không cho phép người dùng đăng nhập Google"),
+        ("Bật thông báo", "Tắt thông báo"),
+        ("Cho phép bật thông báo", "Không bật thông báo"),
+        ("Allow login with Google", "Do not allow sign in with Google"),
+        ("Enable notification", "Disable notification"),
+        ("Cho phep dang nhap bang Google", "KHÔNG CHO PHÉP ĐĂNG NHẬP GOOGLE!"),
+        (
+            unicodedata.normalize("NFD", "Cho phép đăng nhập Google"),
+            "Không cho phép đăng nhập Google",
+        ),
+        ("Cho phép đăng nhập Google trên web", "Không cho phép đăng nhập Google trên web"),
+    ],
+)
+def test_explicit_opposites_are_grounded_not_lexical_scores(positive, negative):
+    rows, total, recognized = detect_pairs([feedback(1, positive), feedback(2, negative)], 1, 20)
+    assert total == 1 and recognized == 2
+    pair = rows[0]
+    assert pair.evidence_a.polarity != pair.evidence_b.polarity
+    assert pair.evidence_a.object_concepts == pair.evidence_b.object_concepts
+    assert pair.evidence_a.action_family == pair.evidence_b.action_family
+    assert pair.assessment == "HEURISTIC_NEEDS_BA_REVIEW"
+    assert "score" not in pair.model_dump()
+    assert pair.feedback_a.content == positive  # Never replace live content with normalization.
+
+
+@pytest.mark.parametrize(
+    "left,right",
+    [
+        ("Cho phép đăng nhập Google", "Tôi muốn đăng nhập bằng tài khoản Google"),
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Facebook"),
+        ("Cho phép đăng nhập Google", "Không cho phép xóa liên kết Google"),
+        ("Cho phép đăng nhập Google", "Tôi không thể đăng nhập Google"),
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Google?"),
+        ("Cho phép đăng nhập Google", "Không phải không cho phép đăng nhập Google"),
+        ("Cho phép đăng nhập Google", "Không chỉ cho phép đăng nhập Google"),
+        ("Cho phép đăng nhập Google", 'Khách hàng nói: "Không cho phép đăng nhập Google"'),
+        ("Cho phép đăng nhập Google trên web", "Không cho phép đăng nhập Google trên điện thoại"),
+        ("Cho phép đăng nhập Google trên web", "Không cho phép đăng nhập Google"),
+        ("Bật thông báo", "Tắt thông báo khi đang lái xe"),
+        ("Bật thông báo", "Không tắt thông báo"),
+        ("Tạo báo cáo", "Xóa báo cáo"),  # Different actions are not inherently contradictory.
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Google và Facebook"),
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Google. Bật thông báo."),
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Google cho trẻ em"),
+        ("Cho phép đăng nhập Google", "Không cho phép đăng nhập Google để tiết kiệm thời gian"),
+        ("Cho phép đăng nhập Google", "Google có liên quan đến đăng nhập"),
+        ("Cho phép đăng nhập Google", "Có thể đăng nhập Google"),
+        ("", "Không cho phép đăng nhập Google"),
+    ],
+)
+def test_abstain_on_same_intent_unrelated_or_unsupported_scope(left, right):
+    assert detect_pairs([feedback(1, left), feedback(2, right)], 1, 20)[1] == 0
+
+
+def test_external_context_and_user_segment_must_agree():
+    left = feedback(1, "Bật thông báo", context="Buổi sáng", user_segment="Nhân viên")
+    right = feedback(2, "Tắt thông báo", context="Buổi tối", user_segment="Nhân viên")
+    assert detect_pairs([left, right], 1, 20)[1] == 0
+    right.context = "buoi sang"
+    right.user_segment = "Khách hàng"
+    assert detect_pairs([left, right], 1, 20)[1] == 0
+    right.user_segment = "nhan vien"
+    assert detect_pairs([left, right], 1, 20)[1] == 1
+    right.context = None
+    assert detect_pairs([left, right], 1, 20)[1] == 0
+
+
+def test_stable_canonical_pairs_pagination_without_reverse_duplicates():
+    items = [feedback(i, "Bật thông báo" if i % 2 else "Tắt thông báo") for i in range(1, 9)]
+    rows, total, _ = detect_pairs(items, 1, 100)
+    assert total == 16
+    keys = [(row.feedback_a.id.int, row.feedback_b.id.int) for row in rows]
+    assert keys == sorted(set(keys)) and all(a < b for a, b in keys)
+    assert detect_pairs(list(reversed(items)), 1, 100)[0] == rows
+    paged = [pair for page in range(1, 7) for pair in detect_pairs(items, page, 3)[0]]
+    assert paged == rows
+    assert detect_pairs(items, 100, 3)[:2] == ([], 16)
+
+
+def test_recognition_reports_unknown_instead_of_inventing_objects():
+    assert recognize_intent("Cho phép tính năng mới") is None
+    assert recognize_intent("Bật") is None
+    assert recognize_intent("Cho phép đăng nhập Google và xóa hồ sơ") is None

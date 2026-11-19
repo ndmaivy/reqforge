@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from app.db.models import RequirementIssue
 from app.db.models.enums import IssueSeverity, IssueStatus, RequirementIssueType
+from tests.api.import_helpers import confirmed_import
 
 
 def register(client, email: str, name: str = "Member") -> tuple[str, str]:
@@ -371,12 +372,14 @@ def test_feedback_crud_filters_archive_and_project_boundary(client):
         client.post(f"/api/v1/projects/{project_id}/feedback/{feedback_id}/archive").status_code
         == 409
     )
-    unsupported = client.post(
+    unsupported = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={"file": ("feedback.txt", "content", "text/plain")},
     )
     assert unsupported.status_code == 422
-    imported = client.post(
+    imported = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={
             "file": (
@@ -477,9 +480,12 @@ def test_need_and_requirement_review_state_edges(client):
         ).status_code
         == 409
     )
-    assert client.post(
-        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reject"
-    ).status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/requirements/{requirement_id}/reject"
+        ).status_code
+        == 200
+    )
     assert (
         client.post(
             f"/api/v1/projects/{project_id}/requirements/{requirement_id}/archive"

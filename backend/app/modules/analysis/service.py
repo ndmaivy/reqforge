@@ -37,6 +37,8 @@ from app.modules.analysis.input_guards import (
     lock_inputs,
     reserved_ids,
 )
+from app.modules.analysis.need_matching.policy import capture_matching_snapshot
+from app.modules.analysis.need_matching.scoring import MatchingPolicy
 from app.modules.analysis.repository import AnalysisRunRepository
 from app.modules.analysis.schemas import (
     FeedbackAnalysisMode,
@@ -44,6 +46,7 @@ from app.modules.analysis.schemas import (
     RequirementGenerationRequest,
 )
 from app.modules.analysis.validation_evidence import RETRIEVAL_ALGORITHM_VERSION
+from app.modules.feedback.eligibility import eligible_feedback, ensure_eligible
 from app.modules.projects.service import ProjectService
 from app.modules.requirements.service import RequirementService
 
@@ -82,8 +85,9 @@ class AnalysisService:
         user_id: UUID,
         idempotency_key: str,
         max_attempts: int,
+        matching_policy: MatchingPolicy,
     ):
-        self.projects.get(project_id, user_id, ProjectRole.EDITOR)
+        project = self.projects.get(project_id, user_id, ProjectRole.EDITOR)
         lock_enqueue(self.session, project_id)
         batch_size = min(batch_size, self.MAX_FEEDBACK_PER_ANALYSIS)
         request_data = payload.model_dump(mode="json")
@@ -106,6 +110,7 @@ class AnalysisService:
                     .where(
                         Feedback.project_id == project_id,
                         Feedback.status == FeedbackStatus.NEW,
+                        eligible_feedback(),
                         Feedback.id.not_in([UUID(item) for item in busy]),
                     )
                     .order_by(Feedback.created_at, Feedback.id)
@@ -123,7 +128,7 @@ class AnalysisService:
                 raise InvalidStateTransition(
                     "Selected feedback is already reserved by an active analysis"
                 )
-            items = lock_inputs(self.session, Feedback, feedback_ids)
+            items = ensure_eligible(self.session, feedback_ids)
             if len(items) != len(feedback_ids):
                 raise FeedbackNotFound("One or more feedback records were not found")
             if any(item.project_id != project_id for item in items):
@@ -133,7 +138,7 @@ class AnalysisService:
             if any(item.status is not FeedbackStatus.NEW for item in items):
                 raise InvalidStateTransition("Only new feedback can be analyzed")
         if payload.mode is FeedbackAnalysisMode.NEW_ONLY:
-            items = lock_inputs(self.session, Feedback, feedback_ids)
+            items = ensure_eligible(self.session, feedback_ids)
             if any(item.status is not FeedbackStatus.NEW for item in items):
                 raise InvalidStateTransition("Only new feedback can be analyzed")
         if not feedback_ids:
@@ -149,6 +154,7 @@ class AnalysisService:
                 "batch_size": batch_size,
                 "batch_count": ceil(len(feedback_ids) / batch_size),
                 "request": request_data,
+                **capture_matching_snapshot(self.session, project, feedback_ids, matching_policy),
             },
             idempotency_key,
             user_id,

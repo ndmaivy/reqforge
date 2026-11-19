@@ -28,6 +28,7 @@ from app.db.models.enums import (
     ReviewSubjectType,
     UserNeedStatus,
 )
+from app.modules.feedback.eligibility import eligible_feedback, ensure_eligible
 from app.modules.needs.repository import UserNeedRepository
 from app.modules.needs.schemas import TrendClassification, TrendGranularity, UserNeedUpdate
 from app.modules.projects.service import ProjectService
@@ -106,14 +107,16 @@ class UserNeedService:
         counts = dict(
             self.session.execute(
                 select(FeedbackNeedLink.need_id, func.count())
-                .where(FeedbackNeedLink.need_id.in_(need_ids))
+                .join(Feedback, Feedback.id == FeedbackNeedLink.feedback_id)
+                .where(FeedbackNeedLink.need_id.in_(need_ids), eligible_feedback())
                 .group_by(FeedbackNeedLink.need_id)
             ).all()
         )
         latest_links = dict(
             self.session.execute(
                 select(FeedbackNeedLink.need_id, func.max(FeedbackNeedLink.created_at))
-                .where(FeedbackNeedLink.need_id.in_(need_ids))
+                .join(Feedback, Feedback.id == FeedbackNeedLink.feedback_id)
+                .where(FeedbackNeedLink.need_id.in_(need_ids), eligible_feedback())
                 .group_by(FeedbackNeedLink.need_id)
             ).all()
         )
@@ -149,6 +152,7 @@ class UserNeedService:
                         .select_from(FeedbackNeedLink)
                         .where(
                             FeedbackNeedLink.need_id == need.id,
+                            FeedbackNeedLink.feedback_id.in_(select(Feedback.id).where(eligible_feedback())),
                             FeedbackNeedLink.created_at > reviewed_at,
                         )
                     )
@@ -273,9 +277,7 @@ class UserNeedService:
         source_analysis_run_id: UUID | None = None,
     ) -> UserNeed:
         self.projects.get(project_id)
-        feedback_items = list(
-            self.session.scalars(select(Feedback).where(Feedback.id.in_(feedback_ids)))
-        )
+        feedback_items = ensure_eligible(self.session, feedback_ids)
         if len(feedback_items) != len(set(feedback_ids)):
             raise FeedbackNotFound("One or more feedback records were not found")
         if any(item.project_id != project_id for item in feedback_items):
@@ -298,9 +300,7 @@ class UserNeedService:
         return need
 
     def link_feedback(self, need: UserNeed, feedback_ids: list[UUID]) -> None:
-        feedback_items = list(
-            self.session.scalars(select(Feedback).where(Feedback.id.in_(feedback_ids)))
-        )
+        feedback_items = ensure_eligible(self.session, feedback_ids)
         if len(feedback_items) != len(set(feedback_ids)):
             raise FeedbackNotFound("One or more feedback records were not found")
         if any(item.project_id != need.project_id for item in feedback_items):
@@ -347,6 +347,7 @@ class UserNeedService:
             .where(
                 UserNeed.project_id == project_id,
                 UserNeed.status == need_status,
+                eligible_feedback(),
             )
         ).all()
         dated_rows = []

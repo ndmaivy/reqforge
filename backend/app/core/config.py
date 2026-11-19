@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -24,6 +25,10 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     feedback_analysis_batch_size: int = Field(default=10, ge=1, le=25)
     validation_evidence_candidate_limit: int = Field(default=10, ge=1, le=100)
+    feedback_need_match_threshold: Decimal = Field(default=Decimal("0.7625000"), ge=0, le=1)
+    feedback_need_review_threshold: Decimal = Field(default=Decimal("0.6388889"), ge=0, le=1)
+    feedback_need_minimum_margin: Decimal = Field(default=Decimal("0.0285714"), ge=0, le=1)
+    feedback_need_candidate_limit: int = Field(default=10, ge=1, le=100)
     analysis_worker_poll_seconds: float = Field(default=0.5, ge=0.05, le=30)
     analysis_stale_seconds: int = Field(default=300, ge=5, le=3600)
     analysis_max_attempts: int = Field(default=3, ge=1, le=10)
@@ -33,6 +38,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_import_bytes: int = Field(default=5_000_000, ge=1_024, le=50_000_000)
+    import_max_rows: int = Field(default=500, ge=1, le=2000)
+    import_max_text_chars: int = Field(default=300_000, ge=1000, le=1_000_000)
+    import_pdf_max_pages: int = Field(default=50, ge=1, le=200)
+    import_preview_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    import_preview_body_bytes: int = Field(default=4_194_304, ge=1024, le=16_777_216)
     public_feedback_base_url: str = "http://localhost:5173/feedback"
     rate_limit_register_per_hour: int = Field(default=5, ge=1, le=10_000)
     rate_limit_login_per_minute: int = Field(default=10, ge=1, le=10_000)
@@ -65,6 +75,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> Settings:
+        if self.feedback_need_review_threshold >= self.feedback_need_match_threshold:
+            raise ValueError("Feedback review threshold must be below match threshold")
         if self.app_env.lower() == "production" and (
             not self.jwt_secret_key or len(self.jwt_secret_key.encode()) < 32
         ):

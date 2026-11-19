@@ -33,6 +33,11 @@ export interface RequirementDto {
   confidence: number | string | null;
   created_at: string;
   updated_at: string;
+  current_version_id?: string | null;
+  current_version_number?: number | null;
+  recorded_edit_count?: number | null;
+  version_history_status?: string;
+  content_etag?: string;
 }
 
 export interface RequirementNeedEvidenceDto {
@@ -131,10 +136,41 @@ export interface RequirementValidationEvidenceDto {
 
 export interface RequirementViewModel extends Requirement {
   confidenceScore: number | null;
+  contentETag: string | null;
+  currentVersionNumber: number | null;
+  versionHistoryStatus: string;
   sourceNeedIds: string[];
   createdAt: string;
   updatedAt: string;
   validationOutdated: boolean;
   latestValidationRunId: string | null;
   validationEvidence: RequirementValidationEvidenceDto[];
+}
+
+export interface RequirementVersionDto {
+  id: string;
+  project_id: string;
+  requirement_id: string;
+  version_number: number;
+  snapshot_schema_version: string;
+  content_snapshot: Record<string, unknown>;
+  content_hash: string;
+  validation_fingerprint: string;
+  validation_fingerprint_version: string;
+  change_kind: string;
+  actor_type: string;
+  actor_user_id: string | null;
+  initiated_by_user_id: string | null;
+  change_analysis_run_id: string | null;
+  proposal_source_analysis_run_id: string | null;
+  changed_fields: string[];
+  change_note: string | null;
+  recorded_at: string;
+}
+
+export interface RequirementVersionComparisonDto {
+  requirement_id: string;
+  from_version: number;
+  to_version: number;
+  differences: Array<{ field: string; before: unknown; after: unknown }>;
 }

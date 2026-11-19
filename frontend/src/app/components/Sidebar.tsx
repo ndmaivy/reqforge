@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { projectPath } from "../../utils/routing";
 import {
   LayoutDashboard, MessageSquare, Users, FileText, BarChart3, ClipboardCheck,
-  ChevronDown, FolderOpen, Settings, HelpCircle,
+  ChevronDown, FolderOpen, Settings, HelpCircle, GitMerge,
   Search, Check, ArrowUpRight,
 } from "lucide-react";
 import logoImg from "../../imports/image.png";
@@ -11,7 +11,7 @@ import type { Project } from "../data/mockData";
 import { useLanguage } from "../i18n/LanguageContext";
 import type { AuthUser } from "../../types/auth";
 
-type Screen = "dashboard" | "feedback" | "user-needs" | "requirements" | "analysis" | "reports" | "settings";
+type Screen = import("../../utils/routing").WorkspaceScreen;
 
 const ACTIVE_BG = "#EFF6FF";
 const ACTIVE_TEXT = "#1E3A8A";
@@ -81,6 +81,7 @@ export function Sidebar({
   const workspaceNav: { id: Screen; label: string; icon: React.ElementType }[] = [
     { id: "dashboard", label: tr.nav.overview, icon: LayoutDashboard },
     { id: "feedback", label: tr.nav.feedback, icon: MessageSquare },
+    { id: "matching-review", label: tr.matching.nav, icon: GitMerge },
     { id: "user-needs", label: tr.nav.userNeeds, icon: Users },
     { id: "requirements", label: tr.nav.requirements, icon: FileText },
     { id: "analysis", label: tr.nav.analysis, icon: BarChart3 },

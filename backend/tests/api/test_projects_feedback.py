@@ -4,6 +4,8 @@ from io import BytesIO
 
 from openpyxl import Workbook
 
+from tests.api.import_helpers import confirmed_import
+
 
 def create_project(client, name: str = "Hotel Booking") -> dict:
     response = client.post(
@@ -38,7 +40,8 @@ def test_health_and_project_crud(client):
 
 def test_feedback_csv_import_is_atomic(client):
     project_id = create_project(client)["id"]
-    response = client.post(
+    response = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={
             "file": (
@@ -49,10 +52,11 @@ def test_feedback_csv_import_is_atomic(client):
         },
     )
     assert response.status_code == 422
-    assert response.json()["error"]["code"] == "IMPORT_FILE_ERROR"
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert client.get(f"/api/v1/projects/{project_id}/feedback").json()["meta"]["total"] == 0
 
-    valid = client.post(
+    valid = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={
             "file": (
@@ -75,7 +79,8 @@ def test_feedback_xlsx_import(client):
     stream = BytesIO()
     workbook.save(stream)
 
-    response = client.post(
+    response = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={
             "file": (
@@ -93,15 +98,18 @@ def test_feedback_import_validates_headers_dates_and_empty_files(client):
     project_id = create_project(client)["id"]
     endpoint = f"/api/v1/projects/{project_id}/feedback/import"
 
-    missing_content = client.post(
+    missing_content = confirmed_import(
+        client,
         endpoint,
         files={"file": ("feedback.csv", "message,source\nMissing header,SURVEY\n", "text/csv")},
     )
-    empty_file = client.post(
+    empty_file = confirmed_import(
+        client,
         endpoint,
         files={"file": ("feedback.csv", "content,source,feedback_date\n", "text/csv")},
     )
-    invalid_date = client.post(
+    invalid_date = confirmed_import(
+        client,
         endpoint,
         files={
             "file": (
@@ -128,7 +136,8 @@ def test_feedback_xlsx_import_ignores_completely_empty_rows(client):
     stream = BytesIO()
     workbook.save(stream)
 
-    response = client.post(
+    response = confirmed_import(
+        client,
         f"/api/v1/projects/{project_id}/feedback/import",
         files={
             "file": (

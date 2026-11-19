@@ -7,9 +7,10 @@ interface ModalProps {
   children: React.ReactNode;
   width?: string;
   subtitle?: string;
+  bodyClassName?: string;
 }
 
-export function Modal({ title, onClose, children, width = "520px", subtitle }: ModalProps) {
+export function Modal({ title, onClose, children, width = "520px", subtitle, bodyClassName }: ModalProps) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", handler);
@@ -24,7 +25,7 @@ export function Modal({ title, onClose, children, width = "520px", subtitle }: M
     >
       <div
         className="relative flex flex-col rounded-xl shadow-xl"
-        style={{ background: "#fff", width, maxWidth: "95vw", maxHeight: "90vh", border: "1px solid var(--border)" }}
+        style={{ background: "#fff", width, maxWidth: "95vw", maxHeight: "90dvh", border: "1px solid var(--border)" }}
       >
         <div className="flex items-start justify-between px-5 py-4 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
           <div>
@@ -35,7 +36,7 @@ export function Modal({ title, onClose, children, width = "520px", subtitle }: M
             <X size={16} style={{ color: "#94A3B8" }} />
           </button>
         </div>
-        <div className="overflow-y-auto flex-1">
+        <div className={bodyClassName ?? "min-h-0 overflow-y-auto flex-1"}>
           {children}
         </div>
       </div>

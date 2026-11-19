@@ -103,6 +103,11 @@ def _action(
         cached = session.get(UserNeed if kind == "need" else Requirement, UUID(identifier))
         assert cached is not None
         pids.put(session.scalar(text("SELECT pg_backend_pid()")))
+        base_token = (
+            RequirementService(session).get(cached.id).content_etag
+            if kind == "requirement"
+            else None
+        )
         commit = session.commit
 
         def commit_or_rollback():
@@ -132,6 +137,7 @@ def _action(
                             description="A changed requirement now needs a new validation result."
                         ),
                         reviewer,
+                        **({"if_match": base_token} if kind == "requirement" else {}),
                     )
                 else:
                     getattr(service, action)(UUID(project), cached.id, reviewer)

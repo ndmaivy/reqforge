@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.modules.analysis.need_matching.router import router as matching_router
 from app.modules.analysis.router import project_router as project_analysis_router
 from app.modules.analysis.router import router as analysis_router
 from app.modules.auth.router import router as auth_router
@@ -38,3 +39,4 @@ api_router.include_router(project_reports_router)
 api_router.include_router(reports_router)
 api_router.include_router(project_analysis_router)
 api_router.include_router(analysis_router)
+api_router.include_router(matching_router)

@@ -25,6 +25,7 @@ from tests.api.test_validation_evidence import (
     _start_validation,
     _wait_run,
 )
+from tests.postgres_safety import migration_head
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"), reason="Requires guarded disposable PostgreSQL API TEST"
@@ -33,14 +34,38 @@ pytestmark = pytest.mark.skipif(
 
 def _target(client):
     engine = client.app.state.engine
-    assert (engine.url.host, engine.url.port, engine.url.database) == (
-        "127.0.0.1",
-        55432,
+    # Import verification uses separate containers, never the existing Manual/API server.
+    verification_ports = {
+        "reqforge_imp01_api_test": 55434,
+        "reqforge_imp02_api_test": 55436,
+        "reqforge_imp03_api_test": 55437,
+        "reqforge_imp04_api_test": 55438,
+        "reqforge_con01_api_test": 55439,
+        "reqforge_con02_api_test": 55440,
+        "reqforge_con02_final_api_test": 55441,
+        "reqforge_con03_api_test": 55442,
+        "reqforge_file_api_test": 55444,
+    }
+    expected_port = verification_ports.get(engine.url.database, 55432)
+    assert (engine.url.host, engine.url.port) == ("127.0.0.1", expected_port)
+    assert engine.url.database in {
         "reqforge_gap5b_api_test",
-    )
+        "reqforge_gap2b_api_test",
+        "reqforge_gap6b_api_test",
+        "reqforge_imp01_api_test",
+        "reqforge_imp02_api_test",
+        "reqforge_imp03_api_test",
+        "reqforge_imp04_api_test",
+        "reqforge_con01_api_test",
+        "reqforge_con02_api_test",
+        "reqforge_con02_final_api_test",
+        "reqforge_con03_api_test",
+        "reqforge_file_api_test",
+    }
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT current_database()")) == "reqforge_gap5b_api_test"
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261107_0011"
+        assert connection.scalar(text("SELECT current_database()")) == engine.url.database
+        revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
+        assert revision == migration_head()
     return engine
 
 
@@ -63,6 +88,7 @@ def _review_action(client, project, requirement, action, pids, ready=None, relea
         session.execute(text("SET LOCAL statement_timeout = '15s'"))
         pids.put(session.scalar(text("SELECT pg_backend_pid()")))
         user = session.scalar(select(User.id).where(User.email == "test@example.com"))
+        base_token = RequirementService(session).get(UUID(requirement)).content_etag
         original_commit = session.commit
 
         def commit():
@@ -84,6 +110,7 @@ def _review_action(client, project, requirement, action, pids, ready=None, relea
                         UUID(requirement),
                         RequirementUpdate(description="New content committed by the lock holder."),
                         user,
+                        if_match=base_token,
                     )
             return "COMMITTED"
         except InvalidStateTransition:

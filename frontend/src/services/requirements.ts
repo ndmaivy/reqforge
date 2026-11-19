@@ -12,6 +12,8 @@ import type {
   RequirementTypeDto,
   RequirementUpdateRequest,
   RequirementRevisionSuggestionDto,
+  RequirementVersionDto,
+  RequirementVersionComparisonDto,
 } from "../types/requirement";
 
 function projectRequirementsPath(projectId: string): string {
@@ -80,10 +82,11 @@ export async function updateRequirement(
   projectId: string,
   requirementId: string,
   payload: RequirementUpdateRequest,
+  ifMatch: string,
 ): Promise<RequirementDto> {
   const response = await apiRequest<DataResponse<RequirementDto>>(
     `${projectRequirementsPath(projectId)}/${encodeURIComponent(requirementId)}`,
-    { method: "PATCH", body: JSON.stringify(payload) },
+    { method: "PATCH", headers: { "If-Match": ifMatch }, body: JSON.stringify(payload) },
   );
   return response.data;
 }
@@ -178,6 +181,28 @@ export async function getRequirementEvidence(
 ): Promise<RequirementEvidenceDto> {
   const response = await apiRequest<DataResponse<RequirementEvidenceDto>>(
     `${projectRequirementsPath(projectId)}/${encodeURIComponent(requirementId)}/evidence`,
+  );
+  return response.data;
+}
+
+export async function listRequirementVersions(projectId: string, requirementId: string, page = 1) {
+  const params = new URLSearchParams({ page: String(page), page_size: "20" });
+  return apiRequest<ListResponse<RequirementVersionDto>>(
+    `${projectRequirementsPath(projectId)}/${encodeURIComponent(requirementId)}/versions?${params}`,
+  );
+}
+
+export async function getRequirementVersion(projectId: string, requirementId: string, version: number) {
+  const response = await apiRequest<DataResponse<RequirementVersionDto>>(
+    `${projectRequirementsPath(projectId)}/${encodeURIComponent(requirementId)}/versions/${version}`,
+  );
+  return response.data;
+}
+
+export async function compareRequirementVersions(projectId: string, requirementId: string, from: number, to: number) {
+  const params = new URLSearchParams({ from_version: String(from), to_version: String(to) });
+  const response = await apiRequest<DataResponse<RequirementVersionComparisonDto>>(
+    `${projectRequirementsPath(projectId)}/${encodeURIComponent(requirementId)}/versions/compare?${params}`,
   );
   return response.data;
 }

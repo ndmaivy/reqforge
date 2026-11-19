@@ -10,6 +10,7 @@ from app.api.dependencies import get_current_user, get_session
 from app.api.schemas import DataResponse, ListResponse, PageMeta
 from app.db.models import User, UserNeed
 from app.db.models.enums import ReviewSubjectType, UserNeedStatus
+from app.modules.feedback.eligibility import live_feedback_links
 from app.modules.needs.schemas import (
     EvidenceReviewResponse,
     FeedbackEvidence,
@@ -47,7 +48,7 @@ def to_need_detail(
             linked_at=link.created_at,
             is_new=reviewed_at is None or link.created_at > reviewed_at,
         )
-        for link in feedback_links
+        for link in live_feedback_links(feedback_links)
     ]
     return UserNeedDetailResponse(
         **data, supporting_feedback=evidence, evidence_count=len(evidence)

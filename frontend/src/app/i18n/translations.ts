@@ -1,7 +1,26 @@
+import { feedbackWorkspaceEN, feedbackWorkspaceVI } from "./feedbackWorkspaceTranslations";
+import { fileImportEN, fileImportVI } from "./fileImportTranslations";
+import { exclusionsEN, exclusionsVI } from "./exclusionTranslations";
+import { feedbackFiltersEN, feedbackFiltersVI } from "./feedbackFilterTranslations";
+import { contradictionsEN, contradictionsVI } from "./contradictionTranslations";
+import { conflictReviewEN, conflictReviewVI } from "./conflictReviewTranslations";
+import { importsEN, importsVI } from "./importTranslations";
+import { versionsEN, versionsVI } from "./versionTranslations";
+import { matchingEN, matchingVI } from "./matchingTranslations";
+
 export type Lang = "EN" | "VI";
 
 export const t = {
   EN: {
+    feedbackWorkspace: feedbackWorkspaceEN,
+    contradictions: contradictionsEN,
+    conflictReview: conflictReviewEN,
+    exclusions: exclusionsEN,
+    fileImport: fileImportEN,
+    feedbackFilters: feedbackFiltersEN,
+    imports: importsEN,
+    matching: matchingEN,
+    versions: versionsEN,
     routing: {
       notFound: "This page does not exist.",
       unavailable: "This item does not exist or you do not have access to it.",
@@ -369,6 +388,9 @@ export const t = {
       clearSelection: "Clear selection",
     },
     requirements: {
+      contentSaved: "Requirement content saved.",
+      versionConflict: "Requirement content changed. Your draft is preserved; reload and review the latest version before saving.",
+      versionUnavailable: "A content version token is required. Reload the requirement details.",
       title: "Requirements",
       subtitle: "System requirements derived from user needs",
       generate: "Generate Requirements",
@@ -655,6 +677,15 @@ export const t = {
   },
 
   VI: {
+    feedbackWorkspace: feedbackWorkspaceVI,
+    contradictions: contradictionsVI,
+    conflictReview: conflictReviewVI,
+    exclusions: exclusionsVI,
+    fileImport: fileImportVI,
+    feedbackFilters: feedbackFiltersVI,
+    imports: importsVI,
+    matching: matchingVI,
+    versions: versionsVI,
     routing: {
       notFound: "Trang này không tồn tại.",
       unavailable: "Đối tượng không tồn tại hoặc bạn không có quyền truy cập.",
@@ -1022,6 +1053,9 @@ export const t = {
       clearSelection: "Bỏ chọn",
     },
     requirements: {
+      contentSaved: "Đã lưu nội dung yêu cầu.",
+      versionConflict: "Nội dung yêu cầu đã thay đổi. Bản nháp được giữ lại; hãy tải và xem bản mới trước khi lưu lại.",
+      versionUnavailable: "Chưa có mã phiên bản để lưu an toàn. Hãy tải lại chi tiết yêu cầu.",
       title: "Yêu cầu",
       subtitle: "Yêu cầu hệ thống được rút ra từ nhu cầu người dùng",
       generate: "Tạo yêu cầu",

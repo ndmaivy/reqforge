@@ -117,8 +117,8 @@ class ReviewDecisionStatisticsService:
                     "null is a separate band."
                 ),
                 (
-                    "Proposal identity is subject type plus entity ID. Edits are not separate "
-                    "versions because revision history is not stored."
+                    "Proposal identity remains subject type plus entity ID. Content versions "
+                    "are stored separately and are not counted as additional AI proposals."
                 ),
                 (
                     "Proposal totals and final outcomes are all-time; decided_from/decided_to "

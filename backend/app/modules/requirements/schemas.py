@@ -51,6 +51,13 @@ class RequirementUpdate(BaseModel):
     source_reference: str | None = Field(default=None, max_length=500)
     additional_context: str | None = None
 
+    @field_validator("title", "description", "type", "source_type", mode="before")
+    @classmethod
+    def reject_null_content(cls, value):
+        if value is None:
+            raise ValueError("Content fields cannot be null")
+        return value
+
     @field_validator("title", "description")
     @classmethod
     def strip_text(cls, value: str | None) -> str | None:
@@ -102,6 +109,11 @@ class RequirementResponse(BaseModel):
     acknowledged_outdated_validation: bool
     acknowledged_open_high_issues: bool
     reviewed_at: datetime | None
+    current_version_id: UUID | None = None
+    current_version_number: int | None = None
+    recorded_edit_count: int | None = None
+    version_history_status: str = "NOT_RECORDED"
+    content_etag: str
     confidence: Decimal | None
     created_at: datetime
     updated_at: datetime
@@ -170,3 +182,38 @@ class RequirementDetailResponse(RequirementResponse):
     validation_outdated: bool
     latest_validation_run_id: UUID | None
     validation_evidence: list[RequirementValidationEvidenceResponse] = Field(default_factory=list)
+
+
+class RequirementVersionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    project_id: UUID
+    requirement_id: UUID
+    version_number: int
+    snapshot_schema_version: str
+    content_snapshot: dict
+    content_hash: str
+    validation_fingerprint: str
+    validation_fingerprint_version: str
+    change_kind: str
+    actor_type: str
+    actor_user_id: UUID | None
+    initiated_by_user_id: UUID | None
+    change_analysis_run_id: UUID | None
+    proposal_source_analysis_run_id: UUID | None
+    changed_fields: list[str]
+    change_note: str | None
+    recorded_at: datetime
+
+
+class RequirementVersionDifference(BaseModel):
+    field: str
+    before: object
+    after: object
+
+
+class RequirementVersionComparison(BaseModel):
+    requirement_id: UUID
+    from_version: int
+    to_version: int
+    differences: list[RequirementVersionDifference]

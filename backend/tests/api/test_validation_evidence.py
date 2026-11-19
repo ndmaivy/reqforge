@@ -9,8 +9,6 @@ from app.ai.client import StubAIClient
 from app.ai.schemas.requirement_validation import ValidationEvidenceAssessment
 from app.db.models import (
     FeedbackNeedLink,
-    NeedRequirementLink,
-    Requirement,
     UserNeed,
     ValidationEvidenceLink,
 )
@@ -35,10 +33,11 @@ def _create_feedback(client, project_id: str, content: str) -> str:
     return response.json()["data"]["id"]
 
 
-def _create_requirement(client, project_id: str) -> str:
+def _create_requirement(client, project_id: str, need_ids=None) -> str:
     response = client.post(
         f"/api/v1/projects/{project_id}/requirements",
         json={
+            "need_ids": need_ids or [],
             "title": "Preview reminder changes",
             "description": (
                 "The system shall show upcoming medication reminders before schedule changes."
@@ -86,13 +85,11 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
         client.post(f"/api/v1/projects/{project_id}/feedback/{archived_id}/archive").status_code
         == 200
     )
-    requirement_id = _create_requirement(client, project_id)
     classified_client = ClassifiedEvidenceAI()
     client.app.state.ai_client = classified_client
     client.app.state.analysis_dispatcher.ai_client = classified_client
 
     with client.app.state.session_factory() as session:
-        requirement = session.get(Requirement, UUID(requirement_id))
         need = UserNeed(
             project_id=UUID(project_id),
             title="Preview medication reminders",
@@ -101,17 +98,17 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
         )
         session.add(need)
         session.flush()
-        session.add(NeedRequirementLink(need_id=need.id, requirement_id=requirement.id))
         session.add(FeedbackNeedLink(feedback_id=UUID(grouped_id), need_id=need.id))
         session.add(FeedbackNeedLink(feedback_id=UUID(archived_id), need_id=need.id))
         session.commit()
         need_id = need.id
+    requirement_id = _create_requirement(client, project_id, [str(need_id)])
 
     first_run = _start_validation(client, project_id, requirement_id)
     assert first_run["status"] == "COMPLETED"
-    detail = client.get(
-        f"/api/v1/projects/{project_id}/requirements/{requirement_id}"
-    ).json()["data"]
+    detail = client.get(f"/api/v1/projects/{project_id}/requirements/{requirement_id}").json()[
+        "data"
+    ]
     assert detail["latest_validation_run_id"] == first_run["id"]
     independent_detail = [
         item
@@ -125,8 +122,7 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
     assert all("feedback_content" in item for item in independent_detail)
     assert all("feedback_status" in item for item in independent_detail)
     assert all(
-        "retrieval_rank" in item and "retrieval_score" in item
-        for item in independent_detail
+        "retrieval_rank" in item and "retrieval_score" in item for item in independent_detail
     )
     grouped_origins = [
         item["evidence_origin"]
@@ -136,8 +132,9 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
     assert grouped_origins == ["GROUPING_EVIDENCE", "VALIDATION_EVIDENCE"]
     with client.app.state.session_factory() as session:
         first_links = list(
-            session.query(ValidationEvidenceLink)
-            .filter(ValidationEvidenceLink.analysis_run_id == UUID(first_run["id"]))
+            session.query(ValidationEvidenceLink).filter(
+                ValidationEvidenceLink.analysis_run_id == UUID(first_run["id"])
+            )
         )
     grouping_ids = {
         link.feedback_id
@@ -153,25 +150,19 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
     assert {UUID(grouped_id), UUID(new_id)}.issubset(validation_ids)
     assert UUID(archived_id) not in validation_ids
     assert any(
-        link.feedback_id == UUID(grouped_id)
-        and link.evidence_origin.value == "GROUPING_EVIDENCE"
+        link.feedback_id == UUID(grouped_id) and link.evidence_origin.value == "GROUPING_EVIDENCE"
         for link in first_links
     )
     assert any(
-        link.feedback_id == UUID(archived_id)
-        and link.evidence_origin.value == "GROUPING_EVIDENCE"
+        link.feedback_id == UUID(archived_id) and link.evidence_origin.value == "GROUPING_EVIDENCE"
         for link in first_links
     )
     assert any(
-        link.feedback_id == UUID(new_id)
-        and link.evidence_origin.value == "VALIDATION_EVIDENCE"
+        link.feedback_id == UUID(new_id) and link.evidence_origin.value == "VALIDATION_EVIDENCE"
         for link in first_links
     )
     assert all(link.validation_relation is not None for link in first_links)
-    assert {
-        link.validation_relation
-        for link in first_links
-    } == {
+    assert {link.validation_relation for link in first_links} == {
         ValidationEvidenceRelation.SUPPORTS,
         ValidationEvidenceRelation.CONTRADICTS,
         ValidationEvidenceRelation.IRRELEVANT,
@@ -188,18 +179,17 @@ def test_validation_snapshots_grouping_and_independent_evidence(client):
     assert latest_detail["latest_validation_run_id"] == second_run["id"]
     with client.app.state.session_factory() as session:
         second_links = list(
-            session.query(ValidationEvidenceLink)
-            .filter(ValidationEvidenceLink.analysis_run_id == UUID(second_run["id"]))
+            session.query(ValidationEvidenceLink).filter(
+                ValidationEvidenceLink.analysis_run_id == UUID(second_run["id"])
+            )
         )
     assert any(
-        link.feedback_id == UUID(new_id)
-        and link.evidence_origin.value == "GROUPING_EVIDENCE"
+        link.feedback_id == UUID(new_id) and link.evidence_origin.value == "GROUPING_EVIDENCE"
         for link in second_links
     )
     with client.app.state.session_factory() as session:
         old_grouping = list(
-            session.query(ValidationEvidenceLink)
-            .filter(
+            session.query(ValidationEvidenceLink).filter(
                 ValidationEvidenceLink.analysis_run_id == UUID(first_run["id"]),
                 ValidationEvidenceLink.evidence_origin == "GROUPING_EVIDENCE",
             )

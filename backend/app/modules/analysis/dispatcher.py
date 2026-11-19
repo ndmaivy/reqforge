@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -47,12 +48,19 @@ from app.db.models.enums import (
 )
 from app.modules.analysis.input_guards import active_project, ensure_no_requirements, lock_inputs
 from app.modules.analysis.leases import AnalysisLeases, LeaseLost, stage_run_data
+from app.modules.analysis.need_matching.pipeline import (
+    MatchingPublication,
+    load_matching_input,
+    verify_analysis_output,
+)
+from app.modules.analysis.need_matching.policy import feedback_snapshot
 from app.modules.analysis.validation_evidence import (
     RETRIEVAL_ALGORITHM_VERSION,
     RETRIEVAL_METHOD,
     retrieve_validation_evidence,
 )
-from app.modules.needs.service import UserNeedService
+from app.modules.feedback.eligibility import assert_eligible, live_feedback_links
+from app.modules.requirements import versions
 from app.modules.requirements.repository import RequirementRepository
 from app.modules.requirements.service import RequirementService
 from app.modules.requirements.validation_snapshot import FINGERPRINT_VERSION, content_fingerprint
@@ -165,151 +173,105 @@ class AnalysisDispatcher:
             await asyncio.gather(heartbeat, return_exceptions=True)
 
     async def _analyze_feedback(self, session: Session, run: AnalysisRun) -> None:
+        context, policy = load_matching_input(run)
         feedback_ids = [UUID(item) for item in (run.input_snapshot or {})["feedback_ids"]]
-        project = active_project(session, run.project_id)
-        found_items = lock_inputs(session, Feedback, feedback_ids)
+        active_project(session, run.project_id)
+        items = lock_inputs(session, Feedback, feedback_ids)
+        assert_eligible(session, feedback_ids)
+        by_id = {item.id: item for item in items}
+        expected = {UUID(item["id"]): item for item in context["feedback"]}
+        if set(by_id) != set(feedback_ids) or set(expected) != set(feedback_ids):
+            raise InvalidStateTransition("Analysis feedback snapshot is incomplete")
         if any(
-            item.project_id != run.project_id or item.status is not FeedbackStatus.NEW
-            for item in found_items
+            item.project_id != run.project_id
+            or item.status is not FeedbackStatus.NEW
+            or feedback_snapshot(item) != expected[item.id]
+            for item in items
         ):
-            raise InvalidStateTransition("Analysis requires new feedback in the same project")
-        items_by_id = {item.id: item for item in found_items}
-        if len(items_by_id) != len(feedback_ids):
-            raise AIOutputValidationError(
-                "Analysis input references feedback that no longer exists"
+            raise InvalidStateTransition(
+                "Analysis requires unchanged new feedback in the same project"
             )
-        items = [items_by_id[feedback_id] for feedback_id in feedback_ids]
-        all_feedback_ids = set(feedback_ids)
-        batch_size = int((run.input_snapshot or {}).get("batch_size", 10))
-        batch_size = max(1, batch_size)
-        feedback_results = []
-        candidate_needs = []
-
-        for batch_start in range(0, len(items), batch_size):
-            batch = items[batch_start : batch_start + batch_size]
-            existing_needs = list(
-                session.scalars(
-                    select(UserNeed).where(
-                        UserNeed.project_id == run.project_id,
-                        UserNeed.status.in_([UserNeedStatus.CANDIDATE, UserNeedStatus.CONFIRMED]),
-                    )
-                )
-            )
-            all_project_needs = {
-                need.id: need
-                for need in session.scalars(
-                    select(UserNeed).where(UserNeed.project_id == run.project_id)
-                )
-            }
-            context = {
-                "project": self._project_data(project),
-                "feedback": [self._feedback_data(item) for item in batch],
-                "existing_needs": [self._need_data(need) for need in existing_needs],
-            }
-            output = await self.ai_client.analyze_feedback(context)
-            expected_ids = {item.id for item in batch}
-            result_ids = {result.feedback_id for result in output.feedback_results}
-            if result_ids != expected_ids:
-                raise AIOutputValidationError("AI must return exactly one result per feedback item")
-            batch_items_by_id = {item.id: item for item in batch}
-            for result in output.feedback_results:
-                if any(
-                    similar_id not in all_feedback_ids for similar_id in result.similar_feedback_ids
-                ):
-                    raise AIOutputValidationError("AI returned an unknown similar feedback id")
-                item = batch_items_by_id[result.feedback_id]
-                item.category = result.category
-                item.is_noise = result.is_noise
-                item.status = FeedbackStatus.ANALYZED
-            needs_by_id = {need.id: need for need in existing_needs}
-            need_service = UserNeedService(session)
-            for candidate in output.candidate_needs:
-                source_ids = list(dict.fromkeys(candidate.source_feedback_ids))
-                if not set(source_ids).issubset(expected_ids):
-                    raise AIOutputValidationError("AI candidate need references unknown feedback")
-                if candidate.matched_existing_need_id:
-                    need = needs_by_id.get(candidate.matched_existing_need_id)
-                    referenced_need = all_project_needs.get(candidate.matched_existing_need_id)
-                    if referenced_need is None:
-                        raise CrossProjectReferenceError("AI matched a need outside the project")
-                    if need is not None:
-                        need_service.link_feedback(need, source_ids)
-                    else:
-                        # Rejected needs are intentionally excluded from matching. Treat an
-                        # accidental rejected match as an unmatched signal and create a fresh
-                        # candidate instead of reviving or linking the rejected need.
-                        need_service.create_candidate(
-                            run.project_id,
-                            candidate.title,
-                            candidate.description,
-                            source_ids,
-                            Decimal(str(candidate.confidence))
-                            if candidate.confidence is not None
-                            else None,
-                            run.id,
-                        )
-                else:
-                    need_service.create_candidate(
-                        run.project_id,
-                        candidate.title,
-                        candidate.description,
-                        source_ids,
-                        (
-                            Decimal(str(candidate.confidence))
-                            if candidate.confidence is not None
-                            else None
-                        ),
-                        run.id,
-                    )
-            feedback_results.extend(output.feedback_results)
-            candidate_needs.extend(output.candidate_needs)
-
-        self._persist_similarity(session, run, items, feedback_results)
-
-        matched_existing = {
-            feedback_id: candidate.matched_existing_need_id
-            for candidate in candidate_needs
-            for feedback_id in candidate.source_feedback_ids
-            if candidate.matched_existing_need_id is not None
-        }
-        linked_rows = list(
-            session.scalars(
-                select(FeedbackNeedLink)
-                .where(FeedbackNeedLink.feedback_id.in_(all_feedback_ids))
-                .order_by(FeedbackNeedLink.created_at.desc())
-            )
+        project_need_ids = set(
+            session.scalars(select(UserNeed.id).where(UserNeed.project_id == run.project_id))
         )
-        latest_link: dict[UUID, FeedbackNeedLink] = {}
-        for link in linked_rows:
-            latest_link.setdefault(link.feedback_id, link)
-        mappings = []
-        for feedback_id in all_feedback_ids:
-            link = latest_link.get(feedback_id)
-            if link is None:
-                mappings.append({"feedback_id": str(feedback_id), "outcome": "NO_NEED"})
-            else:
-                outcome = (
-                    "MATCH_EXISTING"
-                    if matched_existing.get(feedback_id) == link.need_id
-                    else "CREATED_NEW"
-                )
-                mappings.append(
-                    {
-                        "feedback_id": str(feedback_id),
-                        "need_id": str(link.need_id),
-                        "need_title": link.need.title,
-                        "linked_at": link.created_at.isoformat(),
-                        "outcome": outcome,
-                    }
-                )
-
+        eligible_ids = {UUID(item["id"]) for item in context["existing_needs"]}
+        batch_size = max(1, int((run.input_snapshot or {}).get("batch_size", 10)))
+        outputs = []
+        for start in range(0, len(feedback_ids), batch_size):
+            batch_ids = feedback_ids[start : start + batch_size]
+            # Provider adapters get fresh dictionaries, never the stored snapshot.
+            batch_context = deepcopy(context)
+            batch_context["feedback"] = [deepcopy(expected[identifier]) for identifier in batch_ids]
+            output = await self.ai_client.analyze_feedback(batch_context)
+            outputs.append((output, batch_ids))
+        verify_analysis_output(outputs, set(feedback_ids), eligible_ids, project_need_ids)
+        proposals, mappings = MatchingPublication(session, run, context, policy).apply(outputs)
+        feedback_results = [item for output, _ in outputs for item in output.feedback_results]
+        for classification in feedback_results:
+            item = by_id[classification.feedback_id]
+            item.category, item.is_noise = classification.category, classification.is_noise
+            item.status = FeedbackStatus.ANALYZED
+        self._persist_similarity(session, run, items, feedback_results)
+        session.flush()
+        links = {
+            (link.feedback_id, link.need_id): link
+            for link in session.scalars(
+                select(FeedbackNeedLink).where(FeedbackNeedLink.feedback_id.in_(feedback_ids))
+            )
+        }
+        for mapping in mappings:
+            if mapping.get("need_id"):
+                link = links[(UUID(mapping["feedback_id"]), UUID(mapping["need_id"]))]
+                mapping["linked_at"] = link.created_at.isoformat()
         stage_run_data(
             run,
             "output_json",
             {
                 "feedback_results": [item.model_dump(mode="json") for item in feedback_results],
-                "candidate_needs": [item.model_dump(mode="json") for item in candidate_needs],
+                "candidate_needs": [
+                    item.model_dump(mode="json")
+                    for output, _ in outputs
+                    for item in output.candidate_needs
+                ],
+                # Do not mislabel pending proposals as NO_NEED in legacy consumers.
                 "feedback_mappings": mappings,
+                "matching_review_required": sum(
+                    row.status == "PENDING_REVIEW" for row in proposals
+                ),
+                "matching_summary": {
+                    "processed_feedback_count": len(feedback_ids),
+                    "pending_proposal_count": sum(
+                        row.status == "PENDING_REVIEW" for row in proposals
+                    ),
+                    "pending_feedback_count": len(
+                        {row.feedback_id for row in proposals if row.status == "PENDING_REVIEW"}
+                    ),
+                    "linked_existing_feedback_count": len(
+                        {row.feedback_id for row in proposals if row.resolution == "LINK_EXISTING"}
+                    ),
+                    "created_need_count": len(
+                        {row.final_need_id for row in proposals if row.resolution == "CREATE_NEW"}
+                    ),
+                    "no_need_feedback_count": len(
+                        {row.feedback_id for row in proposals if row.status == "NO_NEED"}
+                    ),
+                },
+                "matching_proposals": [
+                    {
+                        "id": str(row.id),
+                        "feedback_id": str(row.feedback_id),
+                        "decision": row.match_decision,
+                        "status": row.status,
+                        "reason": row.reason,
+                        "matching_score": str(row.matching_score)
+                        if row.matching_score is not None
+                        else None,
+                        "proposed_need_id": str(row.proposed_need_id)
+                        if row.proposed_need_id
+                        else None,
+                    }
+                    for row in proposals
+                ],
             },
         )
 
@@ -358,23 +320,19 @@ class AnalysisDispatcher:
                 GeneratedByType.AI,
                 Decimal(str(candidate.confidence)) if candidate.confidence is not None else None,
                 source_analysis_run_id=run.id,
+                initiated_by=run.created_by_id,
             )
         stage_run_data(run, "output_json", output.model_dump(mode="json"))
 
     async def _validate_requirement(self, session: Session, run: AnalysisRun) -> None:
         requirement_id = UUID((run.input_snapshot or {})["requirement_id"])
-        requirement = session.scalar(
-            select(Requirement)
-            .where(Requirement.id == requirement_id)
-            .options(
-                selectinload(Requirement.need_links)
-                .selectinload(NeedRequirementLink.need)
-                .selectinload(UserNeed.feedback_links)
-                .selectinload(FeedbackNeedLink.feedback)
-            )
-        )
+        requirement = RequirementRepository(session).get(requirement_id, with_traceability=True)
         if requirement is None or requirement.project_id != run.project_id:
             raise CrossProjectReferenceError("Requirement does not belong to the analysis project")
+        versions.ensure_consistent(
+            requirement, getattr(requirement, "_version_head", None), versions.snapshot(requirement)
+        )
+        version_binding = versions.binding(getattr(requirement, "_version_head", None))
         project = session.get(Project, run.project_id)
         needs = sorted(
             (link.need for link in requirement.need_links), key=lambda item: str(item.id)
@@ -383,7 +341,7 @@ class AnalysisDispatcher:
             feedback_link
             for need in needs
             for feedback_link in sorted(
-                need.feedback_links,
+                live_feedback_links(need.feedback_links),
                 key=lambda item: (item.created_at, str(item.feedback_id)),
             )
         ]
@@ -466,6 +424,7 @@ class AnalysisDispatcher:
                     "version": FINGERPRINT_VERSION,
                     "sha256": content_fingerprint(context["requirement"]),
                 },
+                "requirement_version": version_binding,
                 "validation_context_captured_at": datetime.now(UTC).isoformat(),
                 "validation_evidence_candidate_limit": int(
                     (run.input_snapshot or {}).get("validation_evidence_candidate_limit", 10)
@@ -729,7 +688,8 @@ class AnalysisDispatcher:
         }
         if include_feedback:
             data["feedback"] = [
-                AnalysisDispatcher._feedback_data(link.feedback) for link in need.feedback_links
+                AnalysisDispatcher._feedback_data(link.feedback)
+                for link in live_feedback_links(need.feedback_links)
             ]
         return data
 

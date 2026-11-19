@@ -1,0 +1,4 @@
+﻿content,source,user_segment,context,notes,feedback_date
+Tôi cần xem trước nội dung đã tải.,03_preview_edit_drop.csv,TEST,FILE-PREVIEW,"Dữ liệu giả lập, không nhạy cảm",2026-01-15T08:00:00Z
+SỬA DÒNG NÀY trong preview trước khi xác nhận.,03_preview_edit_drop.csv,TEST,FILE-PREVIEW,"Dữ liệu giả lập, không nhạy cảm",2026-01-15T08:00:00Z
+"BỎ DÒNG NÀY, không đưa vào database.",03_preview_edit_drop.csv,TEST,FILE-PREVIEW,"Dữ liệu giả lập, không nhạy cảm",2026-01-15T08:00:00Z

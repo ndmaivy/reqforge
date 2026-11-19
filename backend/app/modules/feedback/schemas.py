@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.api.schemas import ListResponse
 from app.db.models.enums import FeedbackStatus
 
 
@@ -58,6 +60,47 @@ class FeedbackNeedSummary(BaseModel):
     linked_at: datetime
 
 
+class FeedbackImportBatchSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    project_id: UUID
+    filename: str
+    imported_by_id: UUID
+    imported_count: int
+    created_at: datetime
+    status: str
+    undone_at: datetime | None
+    undone_by_id: UUID | None
+
+
+class FeedbackSourceLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["CSV", "XLSX", "DOCX", "PDF"]
+    page: int | None = Field(None, ge=1)
+    paragraph: int | None = Field(None, ge=1)
+    table: int | None = Field(None, ge=1)
+    row: int | None = Field(None, ge=1)
+    column: int | None = Field(None, ge=1)
+    sheet: str | None = Field(None, max_length=255)
+    line_start: int | None = Field(None, ge=1)
+    line_end: int | None = Field(None, ge=1)
+
+
+class FeedbackOriginResponse(BaseModel):
+    kind: Literal["FILE_IMPORT", "MANUAL", "PUBLIC_FORM", "UNKNOWN"]
+    import_batch: FeedbackImportBatchSummary | None = None
+    batch_position: int | None = None
+    location: FeedbackSourceLocation | None = None
+    extracted_content: str | None = None
+    was_edited: bool | None = None
+
+
+class FeedbackExclusionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    event_id: UUID
+    created_at: datetime
+
+
 class FeedbackResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -77,14 +120,37 @@ class FeedbackResponse(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    import_batch_id: UUID | None = None
+    recorded_at: datetime | None = None
+    origin: FeedbackOriginResponse | None = None
     grouped_needs: list[FeedbackNeedSummary] = Field(default_factory=list)
+    exclusion: FeedbackExclusionResponse | None = None
+
 
 class FeedbackImportResponse(BaseModel):
     imported_count: int
     feedback_ids: list[UUID]
+    import_batch_id: UUID
+
+
+class FeedbackImportBatchDetail(FeedbackImportBatchSummary):
+    feedback_ids: list[UUID]
+
+
+class FeedbackImportBatchMember(BaseModel):
+    feedback_id: UUID
+    feedback: FeedbackResponse | None
 
 
 class SimilarFeedbackResponse(BaseModel):
     feedback: FeedbackResponse
     score: Decimal
     analysis_run_id: UUID | None
+
+
+class FeedbackListResponse(ListResponse[FeedbackResponse]):
+    filter_version: Literal["ingestion_v1"] = "ingestion_v1"
+
+
+class FeedbackImportHistoryResponse(ListResponse[FeedbackImportBatchSummary]):
+    filter_version: Literal["ingestion_v1"] = "ingestion_v1"

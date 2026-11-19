@@ -51,6 +51,16 @@ class InvalidStateTransition(DomainError):
     status_code = 409
 
 
+class RequirementPreconditionRequired(DomainError):
+    code = "REQUIREMENT_PRECONDITION_REQUIRED"
+    status_code = 428
+
+
+class RequirementVersionConflict(DomainError):
+    code = "REQUIREMENT_VERSION_CONFLICT"
+    status_code = 412
+
+
 class DuplicateResource(DomainError):
     code = "DUPLICATE_RESOURCE"
     status_code = 409
@@ -120,3 +130,13 @@ class AITimeoutError(AIProviderError):
 class AIOutputValidationError(DomainError):
     code = "AI_OUTPUT_VALIDATION_ERROR"
     status_code = 502
+
+
+class ImportUndoBlocked(DomainError):
+    code = "IMPORT_UNDO_BLOCKED"
+    status_code = 409
+
+
+class InvalidFeedbackFilter(DomainError):
+    code = "INVALID_FEEDBACK_FILTER"
+    status_code = 422

@@ -1,0 +1,126 @@
+[
+  {
+    "filename": "01_import_A.csv",
+    "preview_rows": 3,
+    "default_selected": 3,
+    "warnings": []
+  },
+  {
+    "filename": "02_import_B_undo.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "03_preview_edit_drop.csv",
+    "preview_rows": 3,
+    "default_selected": 3,
+    "warnings": []
+  },
+  {
+    "filename": "10_con_keep_A.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "11_con_keep_B.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "12_con_clarification.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "13_con_concurrent.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "14_dependency_analysis.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "15_dependency_validation_NEW.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "16_con_stale_edit.csv",
+    "preview_rows": 2,
+    "default_selected": 2,
+    "warnings": []
+  },
+  {
+    "filename": "20_feedback.xlsx",
+    "preview_rows": 3,
+    "default_selected": 3,
+    "warnings": []
+  },
+  {
+    "filename": "21_structured_vi.docx",
+    "preview_rows": 6,
+    "default_selected": 6,
+    "warnings": [
+      "DOCX_BOUNDARIES_REVIEW"
+    ]
+  },
+  {
+    "filename": "22_ambiguous_vi.docx",
+    "preview_rows": 5,
+    "default_selected": 4,
+    "warnings": [
+      "DOCX_BOUNDARIES_REVIEW",
+      "POSSIBLE_HEADING",
+      "TABLE_CELLS_REVIEW"
+    ]
+  },
+  {
+    "filename": "23_text_multi_page_vi.pdf",
+    "preview_rows": 4,
+    "default_selected": 4,
+    "warnings": [
+      "PDF_BOUNDARIES_REVIEW",
+      "PDF_READING_ORDER_REVIEW"
+    ]
+  },
+  {
+    "filename": "24_ambiguous_columns_vi.pdf",
+    "preview_rows": 2,
+    "default_selected": 1,
+    "warnings": [
+      "PDF_BOUNDARIES_REVIEW",
+      "PDF_COLUMNS_REVIEW",
+      "PDF_READING_ORDER_REVIEW",
+      "POSSIBLE_HEADING"
+    ]
+  },
+  {
+    "filename": "25_scan_no_text.pdf",
+    "expected_error": "PDF_OCR_REQUIRED"
+  },
+  {
+    "filename": "26_encrypted.pdf",
+    "expected_error": "PDF_ENCRYPTED"
+  },
+  {
+    "filename": "27_corrupt.pdf",
+    "expected_error": "INVALID_FILE"
+  },
+  {
+    "filename": "28_empty.pdf",
+    "expected_error": "FILE_SIZE"
+  },
+  {
+    "filename": "29_too_many_pages.pdf",
+    "expected_error": "PAGE_LIMIT"
+  }
+]

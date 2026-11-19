@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { toast, Toaster } from "sonner";
 import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
 import { RouteState } from "./components/RouteState";
 import { RouteContent } from "./components/RouteContent";
-import { needPath, projectPath, resolveWorkspacePath, safeReturnPath, workspaceRoutes } from "../utils/routing";
+import { matchingPath, needPath, projectPath, resolveWorkspacePath, safeReturnPath, workspaceRoutes, workspaceScreens } from "../utils/routing";
 import type { WorkspaceScreen } from "../utils/routing";
 import { Sidebar, GlobalSidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { ProjectsPage } from "./components/ProjectsPage";
-import { Dashboard, FeedbackManagement, UserNeeds, Requirements, Analysis, Reports, ProjectSettings, PublicFeedbackPage } from "./routePages";
+import { Dashboard, FeedbackManagement, UserNeeds, Requirements, Analysis, MatchingReview, Reports, ProjectSettings, PublicFeedbackPage } from "./routePages";
 import { AuthPage } from "./components/AuthPage";
 import type {
   Project, Platform, FeedbackItem, FeedbackCategory, FeedbackSource,
@@ -40,7 +40,8 @@ import {
   deleteFeedback as deleteFeedbackRequest,
   createFeedback as createFeedbackRequest,
   getFeedback as getFeedbackRequest,
-  importFeedback as importFeedbackRequest,
+  previewFeedbackImport as previewFeedbackImportRequest,
+  confirmFeedbackImport as confirmFeedbackImportRequest,
   listFeedback,
   listSimilarFeedback,
   updateFeedback as updateFeedbackRequest,
@@ -102,7 +103,7 @@ import type {
 } from "../types/requirement";
 import { getConfidenceDisplay } from "../utils/confidence";
 
-type Screen = "dashboard" | "feedback" | "user-needs" | "requirements" | "analysis" | "reports" | "settings";
+type Screen = WorkspaceScreen;
 
 const supportedPlatforms: Platform[] = ["Web", "Mobile", "Desktop", "Web + Mobile", "Other"];
 const supportedFeedbackSources: FeedbackSource[] = [
@@ -185,8 +186,11 @@ function toUiFeedback(feedback: FeedbackDto): FeedbackItem {
           month: "short",
           year: "numeric",
         }).format(parsedDate),
+    origin: feedback.origin,
+    recordedAt: feedback.recorded_at,
     createdAt: feedback.created_at,
     isNoise: feedback.is_noise,
+    excluded: Boolean(feedback.exclusion),
     userSegment: feedback.user_segment ?? undefined,
     context: feedback.context ?? undefined,
     notes: feedback.notes ?? undefined,
@@ -258,6 +262,9 @@ function toUiRequirement(
     status: requirementStatuses[requirement.status],
     confidence,
     confidenceScore: score,
+    contentETag: requirement.content_etag ?? null,
+    currentVersionNumber: requirement.current_version_number ?? null,
+    versionHistoryStatus: requirement.version_history_status ?? "NOT_RECORDED",
     issueCount,
     sourceNeedId: sourceNeedIds[0],
     sourceNeedIds,
@@ -349,7 +356,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
 }) {
   const routerNavigate = useNavigate();
   const location = useLocation();
-  const { needId, requirementId } = useParams();
+  const { needId, requirementId, proposalId } = useParams();
   const [activeProject, setActiveProject] = useState<Project | null>(initialProject);
   const activeScreen = screen;
 
@@ -377,6 +384,14 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
   const showPublicLinkFromDash = location.state?.action === "public-feedback-link";
   const showAnalyzeFeedback = location.state?.action === "analyze-feedback";
   const closeNavigationAction = () => routerNavigate(location.pathname, { replace: true, state: null });
+  const openMatchingReview = (target: import("../types/matching").MatchingTarget = {}) => {
+    if (!activeProject) return;
+    const filters = new URLSearchParams();
+    if (target.analysisRunId) filters.set("analysis_run_id", target.analysisRunId);
+    if (target.feedbackId) filters.set("feedback_id", target.feedbackId);
+    if (filters.size) filters.set("status", "ALL");
+    routerNavigate(`${matchingPath(activeProject.id, target.proposalId)}${filters.size ? `?${filters}` : ""}`);
+  };
   const openNavigationAction = (screen: Screen, action: string) => {
     if (activeProject) routerNavigate(projectPath(activeProject.id, screen), { state: { action } });
   };
@@ -406,6 +421,12 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     } finally {
       setFeedbackLoading(false);
     }
+  }, []);
+
+  const queryFeedback = useCallback(async (projectId: string, page: number, filters: import("../types/feedback").FeedbackListFilters) => {
+    const response = await listFeedback(projectId, page, 20, filters);
+    if (response.filter_version !== "ingestion_v1") throw new Error("FILTER_CONTRACT_UNAVAILABLE");
+    return { ...response, data: response.data.map(toUiFeedback) };
   }, []);
 
   const loadNeeds = useCallback(async (projectId: string) => {
@@ -500,7 +521,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
 
   // Derived — data for current project
   const proj = activeProject!;
-  const projectFeedback = activeProject ? allFeedback.filter((f) => f.projectId === activeProject.id) : [];
+  const projectFeedback = useMemo(() => activeProject ? allFeedback.filter((f) => f.projectId === activeProject.id) : [], [allFeedback, activeProject?.id]);
   const projectNeeds = activeProject ? allNeeds.filter((n) => n.projectId === activeProject.id) : [];
   const projectRequirements = activeProject ? allRequirements.filter((r) => r.projectId === activeProject.id) : [];
   const projectIssues = activeProject ? [
@@ -520,9 +541,13 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     await loadFeedback(activeProject.id);
   };
 
-  const importFeedback = async (file: File): Promise<FeedbackImportResult> => {
-    if (!activeProject) throw new Error("No active project selected.");
-    const result = await importFeedbackRequest(activeProject.id, file);
+  const previewImport = async (file: File) => {
+    if (!activeProject) throw new Error("No active project");
+    return previewFeedbackImportRequest(activeProject.id, file);
+  };
+  const confirmImport = async (payload: import("../types/importPreview").ImportConfirmationRequest): Promise<FeedbackImportResult> => {
+    if (!activeProject) throw new Error("No active project");
+    const result = await confirmFeedbackImportRequest(activeProject.id, payload);
     await loadFeedback(activeProject.id);
     return result;
   };
@@ -579,7 +604,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     if (run.status === "FAILED") {
       throw new Error(run.error_message || "Feedback analysis failed.");
     }
-    await Promise.all([loadFeedback(projectId), loadNeeds(projectId)]);
+    await Promise.all([loadFeedback(projectId), loadNeeds(projectId), loadAnalysisData(projectId)]);
     return run;
   };
 
@@ -660,9 +685,10 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
   const saveRequirement = async (
     requirementId: string,
     payload: RequirementUpdateRequest,
+    ifMatch: string,
   ): Promise<RequirementViewModel> => {
     if (!activeProject) throw new Error("No active project selected.");
-    await updateRequirementRequest(activeProject.id, requirementId, payload);
+    await updateRequirementRequest(activeProject.id, requirementId, payload, ifMatch);
     return loadRequirementDetail(requirementId);
   };
 
@@ -844,7 +870,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
   };
 
   const navigate = (screen: string) => {
-    if (activeProject && ["dashboard", "feedback", "user-needs", "requirements", "analysis", "reports", "settings"].includes(screen)) {
+    if (activeProject && workspaceScreens.includes(screen as Screen)) {
       routerNavigate(projectPath(activeProject.id, screen as Screen));
     }
   };
@@ -875,7 +901,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
         project={proj}
         allProjects={projects}
         activeScreen={activeScreen}
-        feedbackCount={projectFeedback.filter((f) => f.status === "New").length}
+        feedbackCount={projectFeedback.filter((f) => f.status === "New" && !f.excluded).length}
         needsCount={projectNeeds.filter((n) => n.status === "Candidate").length}
         openIssues={projectIssues.filter((i) => i.status === "Open").length}
         user={user}
@@ -909,20 +935,23 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
           )}
 
           {activeScreen === "feedback" && (
-            <FeedbackManagement
+            <FeedbackManagement key={proj.id}
               project={proj}
               feedback={projectFeedback}
               loading={feedbackLoading}
               loadError={feedbackError}
               onRetry={() => loadFeedback(proj.id)}
+              onQueryFeedback={queryFeedback}
               onRecordFeedback={recordFeedback}
-              onImportFeedback={importFeedback}
+              onPreviewImport={previewImport}
+              onConfirmImport={confirmImport}
               onLoadFeedbackDetail={loadFeedbackDetail}
               onLoadSimilarFeedback={loadSimilarFeedback}
               onSaveFeedback={saveFeedback}
               onArchiveFeedback={archiveFeedback}
               onDeleteFeedback={deleteFeedback}
               onOpenNeed={openNeedFromTraceability}
+              onOpenMatchingReview={openMatchingReview}
               onAnalyzeFeedback={analyzeFeedback}
               onNavigate={navigate}
               showAddModal={showAddFeedback}
@@ -951,6 +980,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
               onMarkEvidenceReviewed={markNeedEvidenceRead}
               onDeleteNeed={deleteUserNeed}
               readOnly={proj.currentUserRole === "VIEWER" || proj.status === "Archived"}
+              onOpenMatchingReview={() => openMatchingReview()}
               routeNeedId={needId ?? null}
               onSelectNeed={(id) => routerNavigate(id ? needPath(proj.id, id) : projectPath(proj.id, "user-needs"))}
               onSearchNeeds={searchNeeds}
@@ -994,10 +1024,17 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
               needs={projectNeeds}
               feedback={projectFeedback}
               runs={analysisRuns.filter((run) => run.project_id === proj.id)}
+              onOpenMatchingReview={openMatchingReview}
               onRunConsistency={runConsistency}
               onTransitionIssue={transitionAnalysisIssue}
               readOnly={proj.currentUserRole === "VIEWER" || proj.status === "Archived"}
             />
+          )}
+
+          {activeScreen === "matching-review" && (
+            <MatchingReview projectId={proj.id} proposalId={proposalId ?? null}
+              readOnly={!["OWNER", "EDITOR"].includes(proj.currentUserRole ?? "") || proj.status === "Archived"}
+              onResolved={async () => { await Promise.all([loadFeedback(proj.id), loadNeeds(proj.id), loadAnalysisData(proj.id)]); }} />
           )}
 
           {activeScreen === "reports" && <Reports projectId={proj.id} />}

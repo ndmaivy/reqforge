@@ -22,6 +22,7 @@ from app.db.models.enums import (
     RequirementStatus,
     UserNeedStatus,
 )
+from app.modules.feedback.eligibility import live_feedback_links
 from app.modules.projects.service import ProjectService
 from app.modules.reports.repository import ReportRepository
 from app.modules.reports.schemas import (
@@ -41,6 +42,7 @@ from app.modules.reports.schemas import (
     ValidationSummary,
 )
 from app.modules.requirements.service import RequirementService
+from app.modules.requirements.versions import ensure_consistent, snapshot
 
 
 class BaselineNotFound(NotFoundError):
@@ -219,7 +221,7 @@ class ReportService:
 
         key_needs = sorted(
             needs,
-            key=lambda need: (-len(need.feedback_links), need.created_at, str(need.id)),
+            key=lambda need: (-len(live_feedback_links(need.feedback_links)), need.created_at, str(need.id)),
         )
         confirmed_needs = [need for need in key_needs if need.status is UserNeedStatus.CONFIRMED]
         approved_requirements = [
@@ -269,6 +271,7 @@ class ReportService:
             ),
             feedback=FeedbackSummary(
                 total=len(feedback),
+                excluded=sum(item.exclusion is not None for item in feedback),
                 by_status=feedback_statuses,
                 by_source=dict(
                     sorted(Counter(item.source for item in feedback if item.source).items())
@@ -301,7 +304,7 @@ class ReportService:
                     title=need.title,
                     description=need.description,
                     confidence=need.confidence,
-                    supporting_feedback_count=len(need.feedback_links),
+                    supporting_feedback_count=len(live_feedback_links(need.feedback_links)),
                     supporting_feedback_ids=self._feedback_ids(need.feedback_links),
                     created_at=need.created_at,
                 )
@@ -348,6 +351,7 @@ class ReportService:
     def _approved_requirement(
         self, requirement: Requirement, latest_run: object | None
     ) -> ApprovedRequirement:
+        ensure_consistent(requirement, getattr(requirement, "_version_head", None), snapshot(requirement))
         run = latest_run
         validation_outdated = not RequirementService(self.session).validation_is_current(
             requirement, run
@@ -366,6 +370,8 @@ class ReportService:
             key=lambda need: str(need.id),
         )
         return ApprovedRequirement(
+            requirement_version_id=getattr(requirement, "current_version_id", None),
+            requirement_version_number=getattr(requirement, "current_version_number", None),
             id=requirement.id,
             title=requirement.title,
             description=requirement.description,
@@ -403,7 +409,7 @@ class ReportService:
 
     @staticmethod
     def _feedback_ids(links: list) -> list[UUID]:
-        return sorted({link.feedback_id for link in links}, key=str)
+        return sorted({link.feedback_id for link in live_feedback_links(links)}, key=str)
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:

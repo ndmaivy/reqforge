@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +31,7 @@ from app.db.models.mixins import TimestampMixin
 class Requirement(TimestampMixin, Base):
     __tablename__ = "requirements"
     __table_args__ = (
+        UniqueConstraint("id", "project_id", name="uq_requirements_id_project"),
         Index("ix_requirements_project_id", "project_id"),
         Index("ix_requirements_status", "status"),
         Index("ix_requirements_type", "type"),
@@ -80,6 +82,12 @@ class Requirement(TimestampMixin, Base):
     project: Mapped[Project] = relationship(back_populates="requirements")
     need_links: Mapped[list[NeedRequirementLink]] = relationship(back_populates="requirement")
     issues: Mapped[list[RequirementIssue]] = relationship(back_populates="requirement")
+
+    @property
+    def content_etag(self) -> str:
+        from app.modules.requirements.versions import etag
+
+        return etag(self)
 
 
 from app.db.models.need_requirement_link import NeedRequirementLink  # noqa: E402

@@ -1,0 +1,236 @@
+"""CON-01: bounded, read-only Feedback-to-Feedback warnings, NOT Need matching vetoes."""
+
+import re
+from bisect import bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import islice
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.schemas import ListResponse
+from app.db.models import Feedback
+from app.db.models.enums import FeedbackStatus
+from app.modules.analysis.need_matching.semantics import extract_frame, normalize
+from app.modules.projects.service import ProjectService
+
+ALGORITHM_VERSION = "feedback_opposition_vi_en_v1"
+
+
+class ContradictionFeedback(BaseModel):
+    id: UUID
+    content: str
+    status: FeedbackStatus
+    excluded: bool = False
+
+
+class ContradictionEvidence(BaseModel):
+    normalized_content: str
+    object_concepts: list[str]
+    action_family: str
+    action_quote: str
+    polarity: Literal["REQUESTED", "OPPOSED"]
+    directive_quote: str
+    context_concepts: list[str]
+    goal_concepts: list[str]
+    feedback_context: str
+    user_segment: str
+
+
+class ContradictionPair(BaseModel):
+    feedback_a: ContradictionFeedback
+    feedback_b: ContradictionFeedback
+    reason_code: Literal["OPPOSITE_REQUEST", "ENABLE_DISABLE"]
+    evidence_a: ContradictionEvidence
+    evidence_b: ContradictionEvidence
+    assessment: Literal["HEURISTIC_NEEDS_BA_REVIEW"] = "HEURISTIC_NEEDS_BA_REVIEW"
+    review: dict | None = None
+
+
+class ContradictionResponse(ListResponse[ContradictionPair]):
+    algorithm_version: str = ALGORITHM_VERSION
+    scope: Literal["NON_ARCHIVED_PROJECT_FEEDBACK"] = "NON_ARCHIVED_PROJECT_FEEDBACK"
+    scanned_feedback_count: int
+    recognized_feedback_count: int
+
+
+@dataclass(frozen=True)
+class Intent:
+    signature: tuple
+    evidence: ContradictionEvidence
+
+
+def recognize_intent(content: str, context: str | None = None, segment: str | None = None):
+    """Abstain on questions, compound requests, unknown terms or unbound negation.
+
+    Reuse Gap 2's accent/Unicode normalization and bounded grounded vocabulary without
+    changing it. Permission negation is parsed here, not inferred from a matching veto.
+    This intentionally favors missed warnings over equating keyword overlap to conflict.
+    """
+    # Avoid a greedy sentence regex: long punctuation-only input must remain linear.
+    core = content.rstrip().rstrip(".!")
+    if re.search(r"[?;:\n\"“”]", content) or "." in core or "!" in core:
+        return None
+    text = normalize(content)
+    if re.search(
+        r"\b(?:khong the|chua|cannot|khong phai|khong chi|not only|"
+        r"neu|khi|if|when|nhung|hoac|va|and|or|but|chi|only)\b",
+        text,
+    ):
+        return None
+    body = re.sub(
+        r"^(?:toi muon|toi can|he thong phai|he thong nen|vui long|"
+        r"i want to|the system must|please) ",
+        "",
+        text,
+    )
+    polarity = 1
+    cue = ""
+    for prefix, sign in (
+        ("khong cho phep", -1),
+        ("do not allow", -1),
+        ("must not allow", -1),
+        ("toi khong muon", -1),
+        ("khong muon", -1),
+        ("khong duoc", -1),
+        ("do not", -1),
+        ("disallow", -1),
+        ("prohibit", -1),
+        ("cho phep", 1),
+        ("allow", 1),
+        ("khong", -1),
+        ("cam", -1),
+        ("dung", -1),
+        ("not", -1),
+        ("can", 1),
+        ("nen", 1),
+        ("phai", 1),
+    ):
+        if body.startswith(prefix + " "):
+            body = body[len(prefix) + 1 :]
+            polarity, cue = sign, prefix
+            break
+    body = re.sub(r"^(?:nguoi dung|users|user) ", "", body)
+    frame = extract_frame(body)
+    if frame.uncertainties or len(frame.actions) != 1 or len(frame.objects) != 1:
+        return None
+    action = frame.actions[0]
+    # A single primary action must start the request, not merely occur in a narrative.
+    if not body.startswith(action.quote + " "):
+        return None
+    family = action.concept
+    if family in {"enable", "disable"}:
+        polarity *= -1 if family == "disable" else 1
+        family = "toggle"
+    objects = sorted({item.concept for item in frame.objects})
+    contexts = sorted({item.concept for item in frame.contexts})
+    goals = sorted({item.concept for item in frame.goals})
+    external_context, user_segment = normalize(context or ""), normalize(segment or "")
+    evidence = ContradictionEvidence(
+        normalized_content=text,
+        object_concepts=objects,
+        action_family=family,
+        action_quote=action.quote,
+        polarity="REQUESTED" if polarity == 1 else "OPPOSED",
+        directive_quote=cue,
+        context_concepts=contexts,
+        goal_concepts=goals,
+        feedback_context=external_context,
+        user_segment=user_segment,
+    )
+    return Intent(
+        (tuple(objects), family, tuple(contexts), tuple(goals), external_context, user_segment),
+        evidence,
+    )
+
+
+def detect_pairs(items: list[Feedback], page: int, page_size: int):
+    """Group equivalent recognized scopes; paginate pairs without materializing N² rows.
+
+    No candidate limit/score/LLM. UUID ascending determines both pair identity and order.
+    Input is one authorized SQL statement's current non-archived content, not AI history.
+    """
+    groups = defaultdict(lambda: {"REQUESTED": [], "OPPOSED": []})
+    recognized = []
+    for item in sorted(items, key=lambda row: row.id.int):
+        intent = recognize_intent(item.content, item.context, item.user_segment)
+        if intent is not None:
+            entry = (item.id.int, item, intent.evidence)
+            groups[intent.signature][intent.evidence.polarity].append(entry)
+            recognized.append((entry, intent.signature))
+    total = sum(len(group["REQUESTED"]) * len(group["OPPOSED"]) for group in groups.values())
+    keys = {
+        (signature, polarity): [entry[0] for entry in entries]
+        for signature, group in groups.items()
+        for polarity, entries in group.items()
+    }
+
+    def pairs(offset: int, remaining: int):
+        for (identifier, item, evidence), signature in recognized:
+            opposite = "OPPOSED" if evidence.polarity == "REQUESTED" else "REQUESTED"
+            entries = groups[signature][opposite]
+            start = bisect_right(keys[signature, opposite], identifier)
+            count = len(entries) - start
+            if offset >= count:
+                offset -= count
+                continue
+            start += offset
+            offset = 0
+            for _, other, other_evidence in islice(entries, start, start + remaining):
+                yield ContradictionPair(
+                    feedback_a=ContradictionFeedback(
+                        id=item.id, content=item.content, status=item.status,
+                        excluded=item.exclusion is not None,
+                    ),
+                    feedback_b=ContradictionFeedback(
+                        id=other.id,
+                        content=other.content,
+                        status=other.status,
+                        excluded=other.exclusion is not None,
+                    ),
+                    reason_code="ENABLE_DISABLE"
+                    if evidence.action_family == "toggle"
+                    else "OPPOSITE_REQUEST",
+                    evidence_a=evidence,
+                    evidence_b=other_evidence,
+                )
+                remaining -= 1
+                if not remaining:
+                    return
+
+    start = (page - 1) * page_size
+    return list(pairs(start, page_size)), total, len(recognized)
+
+
+class ContradictionService:
+    def __init__(self, session: Session):
+        self.session = session
+
+    def list(self, project_id: UUID, user_id: UUID, page: int, page_size: int):
+        ProjectService(self.session).get(project_id, user_id)
+        items = list(
+            self.session.scalars(
+                select(Feedback).where(
+                    Feedback.project_id == project_id,
+                    Feedback.status != FeedbackStatus.ARCHIVED,
+                )
+            )
+        )
+        pairs, total, recognized = detect_pairs(items, page, page_size)
+        from app.modules.feedback.conflict_reviews import ConflictReviewService
+
+        reviews = ConflictReviewService(self.session)
+        for pair in pairs:
+            case = reviews._case(project_id, pair.feedback_a.id, pair.feedback_b.id)
+            if case is not None:
+                pair.review = reviews._metadata(case)
+        return ContradictionResponse(
+            data=pairs,
+            meta={"page": page, "page_size": page_size, "total": total},
+            scanned_feedback_count=len(items),
+            recognized_feedback_count=recognized,
+        )

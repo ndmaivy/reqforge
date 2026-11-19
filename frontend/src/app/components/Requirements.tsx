@@ -22,6 +22,8 @@ import { ApiError, getErrorMessage } from "../../services/api";
 import { Modal, ConfirmDialog } from "./Modal";
 import { SimpleSelect } from "./SimpleSelect";
 import { useLanguage } from "../i18n/LanguageContext";
+import { RequirementSaveConflict } from "./RequirementSaveConflict";
+import { RequirementVersionHistory } from "./RequirementVersionHistory";
 import { ReviewHistory } from "./ReviewHistory";
 import { getConfidenceDisplay } from "../../utils/confidence";
 
@@ -130,7 +132,7 @@ interface ReqDetailProps {
   issuesError: string | null;
   actionBusy: boolean;
   onBack: () => void;
-  onUpdate: (changes: RequirementUpdateRequest) => Promise<boolean>;
+  onUpdate: (changes: RequirementUpdateRequest, ifMatch: string) => Promise<boolean>;
   onApprove: (payload: RequirementApprovalRequest) => Promise<boolean>;
   onReject: () => Promise<boolean>;
   onArchive: () => Promise<boolean>;
@@ -174,8 +176,11 @@ function ReqDetail({
 
   // Edit state
   const [editing, setEditing] = useState(false);
+  const [saveConflict, setSaveConflict] = useState<412 | 428 | null>(null);
   const [editTitle, setEditTitle] = useState(req.title);
   const [editDesc, setEditDesc] = useState(req.description);
+  const [editETag, setEditETag] = useState(req.contentETag);
+  const [revisionETag, setRevisionETag] = useState(req.contentETag);
   const [editType, setEditType] = useState<RequirementType>(req.type);
 
   // AI Validation state
@@ -260,6 +265,8 @@ function ReqDetail({
   };
 
   const openRevisionPreview = (result: RequirementRevisionSuggestionDto) => {
+    setSaveConflict(null);
+    setRevisionETag(req.contentETag);
     setRevisionPreview(result);
     setRevisionDraft(result.suggested_requirement);
   };
@@ -285,30 +292,37 @@ function ReqDetail({
     }
   };
 
+  const saveContent = async (changes: RequirementUpdateRequest, etag: string | null) => {
+    setSaveConflict(null);
+    if (!etag) { setSaveConflict(428); return false; }
+    try { return await onUpdate(changes, etag); }
+    catch (failure) {
+      if (failure instanceof ApiError && (failure.status === 412 || failure.status === 428)) {
+        setSaveConflict(failure.status);
+        return false;
+      }
+      return false;
+    }
+  };
+
   const saveRevision = async () => {
     if (!revisionPreview || !revisionDraft.trim()) return;
-    const saved = await onUpdate({ description: revisionDraft.trim() });
+    const saved = await saveContent({ description: revisionDraft.trim() }, revisionETag);
     if (!saved) return;
     setRevisionPreview(null);
     setSelectedIssueIds(new Set());
-    setValidationStatus("outdated");
-    toast.success(tr.requirements.revisionSaved);
+    toast.success(tr.requirements.contentSaved);
   };
 
   const handleSave = async () => {
-    const saved = await onUpdate({
+    const saved = await saveContent({
       title: editTitle.trim(),
       description: editDesc.trim(),
       type: toRequirementTypeDto(editType),
-    });
+    }, editETag);
     if (!saved) return;
     setEditing(false);
-    if (validationStatus === "complete") {
-      setValidationStatus("outdated");
-      toast.info("Requirement updated. Run AI Validation again.");
-    } else {
-      toast.success("Requirement updated.");
-    }
+    toast.success(tr.requirements.contentSaved);
   };
 
   const handleApprove = async () => {
@@ -440,7 +454,7 @@ function ReqDetail({
                   style={{ fontSize: "12px", borderColor: "var(--border)", background: "#F8FAFC" }}
                 >
                   {REQ_TYPES.map((t) => (
-                    <option key={t} value={t}>{t}</option>
+                    <option key={t} value={t}>{requirementTypeLabel(t, tr)}</option>
                   ))}
                 </select>
               ) : (
@@ -456,6 +470,7 @@ function ReqDetail({
             {/* Title / Description */}
             {editing ? (
               <div className="space-y-3 mb-4">
+                {saveConflict && <RequirementSaveConflict status={saveConflict} projectId={projectId} requirementId={req.id} />}
                 <input
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
@@ -496,6 +511,7 @@ function ReqDetail({
             <div className="space-y-2.5 mb-5">
               {[
                 { label: tr.requirements.type, value: requirementTypeLabel(req.type, tr) },
+                { label: tr.versions.title, value: req.currentVersionNumber === null ? tr.versions.unknown : tr.versions.version(req.currentVersionNumber) },
                 { label: tr.requirements.status, value: (tr.status as Record<string, string>)[req.status] ?? req.status },
                 { label: tr.requirements.confidence, value: confidence.percentage === null ? "N/A" : `${confidenceLabel(confidence.level, tr)} (${confidence.percentage}%)` },
                 { label: tr.requirements.sourceLabel, value: sourceCfg[req.sourceType ?? 'AI_FROM_USER_NEED']?.label ?? req.sourceType },
@@ -503,7 +519,7 @@ function ReqDetail({
                   label: tr.requirements.sourceNeedLabel,
                   value: sourceNeed ? `${sourceNeed.id} — ${sourceNeed.title}` : req.sourceNeedId ?? "—",
                 }] : []),
-                ...(req.sourceReference ? [{ label: "Reference", value: req.sourceReference }] : []),
+                ...(req.sourceReference ? [{ label: tr.common.reference, value: req.sourceReference }] : []),
                 { label: tr.requirements.createdAt, value: formatRequirementDate(req.createdAt) },
                 { label: tr.requirements.updatedAtLabel, value: formatRequirementDate(req.updatedAt) },
               ].map((f) => (
@@ -532,6 +548,7 @@ function ReqDetail({
                   <button
                     onClick={() => {
                       setEditing(false);
+                      setSaveConflict(null);
                       setEditTitle(req.title);
                       setEditDesc(req.description);
                       setEditType(req.type);
@@ -546,7 +563,7 @@ function ReqDetail({
                 <>
                   {(req.status === "Draft" || req.status === "Needs Review") && (
                     <button
-                      onClick={() => setEditing(true)}
+                      onClick={() => { setSaveConflict(null); setEditETag(req.contentETag); setEditTitle(req.title); setEditDesc(req.description); setEditType(req.type); setEditing(true); }}
                       disabled={actionBusy}
                       className="flex items-center gap-2 px-3.5 py-2 rounded-xl border hover:bg-gray-50 disabled:opacity-60 transition-colors"
                       style={{ borderColor: "var(--border)", fontSize: "13px" }}
@@ -1056,11 +1073,13 @@ function ReqDetail({
             />
           </div>
         </div>
+        <RequirementVersionHistory projectId={projectId} requirementId={req.id} refreshToken={`${req.contentETag}/${reviewHistoryRefreshToken}`} />
       </div>
 
       {revisionPreview && (
         <Modal title={tr.requirements.revisionPreviewTitle} onClose={() => setRevisionPreview(null)} width="620px">
           <div className="space-y-4 px-5 py-4">
+            {saveConflict && <RequirementSaveConflict status={saveConflict} projectId={projectId} requirementId={req.id} />}
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{tr.requirements.currentRequirement}</p>
               <p className="rounded-md border bg-slate-50 p-3 text-sm leading-6 text-slate-700">{revisionPreview.current_requirement}</p>
@@ -1243,7 +1262,7 @@ interface RequirementsProps {
   onGenerateRequirements: (needIds: string[], signal?: AbortSignal) => Promise<AnalysisRunDto>;
   onLoadRequirementDetail: (requirementId: string) => Promise<RequirementViewModel>;
   onCreateRequirement: (payload: RequirementCreateRequest) => Promise<RequirementViewModel>;
-  onSaveRequirement: (requirementId: string, payload: RequirementUpdateRequest) => Promise<RequirementViewModel>;
+  onSaveRequirement: (requirementId: string, payload: RequirementUpdateRequest, ifMatch: string) => Promise<RequirementViewModel>;
   onApproveRequirement: (
     requirementId: string,
     payload: RequirementApprovalRequest,
@@ -1503,13 +1522,14 @@ export function Requirements({
     }
   };
 
-  const updateSelected = async (payload: RequirementUpdateRequest): Promise<boolean> => {
+  const updateSelected = async (payload: RequirementUpdateRequest, ifMatch: string): Promise<boolean> => {
     if (!selected || busyRequirementId) return false;
     setBusyRequirementId(selected.id);
     try {
-      setSelected(await onSaveRequirement(selected.id, payload));
+      setSelected(await onSaveRequirement(selected.id, payload, ifMatch));
       return true;
     } catch (error) {
+      if (error instanceof ApiError && [412, 428].includes(error.status ?? 0)) throw error;
       toast.error(getErrorMessage(error, tr.requirements.updateError));
       return false;
     } finally {

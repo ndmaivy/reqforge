@@ -1,0 +1,759 @@
+{
+  "dataset_version": "synthetic_vi_v1",
+  "provenance": "Hand-authored synthetic examples for engineering evaluation; not user-labelled data.",
+  "split_rule": "Development uses authentication/profile; held-out uses history/reminder/report/file/notification. Do not tune rules on held-out results.",
+  "cases": [
+    {
+      "id": "development-001",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Tôi muốn đăng nhập bằng tài khoản Google.",
+      "needs": [
+        "Cho phép người dùng sử dụng Google để đăng nhập mà không cần tạo mật khẩu mới."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-002",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Cho phép đăng nhập qua Google.",
+      "needs": [
+        "Người dùng cần đăng nhập bằng Google."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-003",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Tôi muốn hủy liên kết tài khoản Google.",
+      "needs": [
+        "Cần ngắt liên kết Google."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-004",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Tôi cần chỉnh sửa hồ sơ.",
+      "needs": [
+        "Người dùng muốn cập nhật hồ sơ."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-005",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Cho phép tạo hồ sơ.",
+      "needs": [
+        "Tôi cần tạo hồ sơ."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-006",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Tôi muốn thay đổi mật khẩu.",
+      "needs": [
+        "Người dùng cần đổi mật khẩu."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-007",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Tôi muốn đăng nhập Facebook.",
+      "needs": [
+        "Cho phép người dùng đăng nhập bằng tài khoản Facebook."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-008",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Đăng nhập Google để tiết kiệm thời gian.",
+      "needs": [
+        "Cần đăng nhập qua Google nhằm tiết kiệm thời gian."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-009",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Đăng nhập Google với tài khoản cơ quan.",
+      "needs": [
+        "Cho phép đăng nhập bằng tài khoản Google với tài khoản cơ quan."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-010",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Tôi muốn đăng nhập Google.",
+      "needs": [
+        "Tôi muốn xóa liên kết tài khoản Google."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-011",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Tôi muốn đăng nhập bằng Google.",
+      "needs": [
+        "Cho phép liên kết Google."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-012",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Chỉnh sửa hồ sơ.",
+      "needs": [
+        "Xóa hồ sơ."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-013",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Tạo hồ sơ.",
+      "needs": [
+        "Xóa hồ sơ."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-014",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Đăng nhập Google.",
+      "needs": [
+        "Đăng nhập Facebook."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-015",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Tôi không muốn đăng nhập Google.",
+      "needs": [
+        "Tôi muốn đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-016",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Cho phép liên kết Facebook.",
+      "needs": [
+        "Tôi muốn hủy liên kết Facebook."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-017",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Đăng nhập Google với tài khoản cá nhân.",
+      "needs": [
+        "Đăng nhập Google với tài khoản cơ quan."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-018",
+      "split": "development",
+      "label": "NON_MATCH",
+      "feedback": "Thay đổi mật khẩu.",
+      "needs": [
+        "Đăng nhập bằng Google."
+      ],
+      "expected_need_index": null,
+      "kind": "negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-019",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Google",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-020",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Tôi muốn đăng nhập.",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-021",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Giao diện khó hiểu.",
+      "needs": [
+        "Chỉnh sửa hồ sơ."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-022",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Tôi không thể đăng nhập Google.",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-023",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Đăng nhập Google với tài khoản cơ quan.",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-024",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Đăng nhập và hủy liên kết Google.",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-025",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Đăng nhập Google nếu tài khoản được xác minh.",
+      "needs": [
+        "Đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-026",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Đăng nhập Google để tiết kiệm thời gian.",
+      "needs": [
+        "Đăng nhập Google để tránh nhầm lẫn."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-027",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Đăng nhập Google.",
+      "needs": [
+        "Đăng nhập bằng tài khoản Google.",
+        "Người dùng muốn đăng nhập Google."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-028",
+      "split": "development",
+      "label": "AMBIGUOUS",
+      "feedback": "Chỉnh sửa hồ sơ.",
+      "needs": [
+        "Người dùng cần chỉnh sửa hồ sơ.",
+        "Cập nhật hồ sơ."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-029",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Đăng nhập Google.",
+      "needs": [
+        "Đăng nhập bằng tài khoản Google.",
+        "Đăng nhập Facebook."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "development-030",
+      "split": "development",
+      "label": "MATCH",
+      "feedback": "Đổi mật khẩu.",
+      "needs": [
+        "Cập nhật mật khẩu.",
+        "Xóa hồ sơ."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-031",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi muốn xem trước lịch nhắc.",
+      "needs": [
+        "Cho phép xem trước lời nhắc."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-032",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi cần xuất lịch sử uống thuốc.",
+      "needs": [
+        "Người dùng muốn tải xuống lịch sử."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-033",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi muốn cấu hình nhắc nhở.",
+      "needs": [
+        "Cho phép tùy chỉnh lời nhắc."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-034",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi muốn bật thông báo.",
+      "needs": [
+        "Người dùng cần bật thông báo."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-035",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi cần nhập tệp.",
+      "needs": [
+        "Cho phép nhập tập tin."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-036",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Cần chỉnh sửa lịch uống thuốc.",
+      "needs": [
+        "Người dùng muốn thay đổi lịch uống."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-037",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi muốn xem báo cáo.",
+      "needs": [
+        "Cho phép hiển thị báo cáo."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-038",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Xem trước lịch nhắc trước khi sửa.",
+      "needs": [
+        "Người dùng cần xem trước lời nhắc trước khi thay đổi."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-039",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Xuất lịch sử ngoại tuyến.",
+      "needs": [
+        "Cho phép tải xuống lịch sử khi không có mạng."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-040",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Tôi muốn tùy biến nhắc nhở.",
+      "needs": [
+        "Cho phép cấu hình lời nhắc."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-041",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xuất lịch sử.",
+      "needs": [
+        "Xóa lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-042",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Bật thông báo.",
+      "needs": [
+        "Tắt thông báo."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-043",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Nhập tệp.",
+      "needs": [
+        "Xuất tập tin."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-044",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xem trước báo cáo.",
+      "needs": [
+        "Xem báo cáo."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-045",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xem trước lịch nhắc trước khi sửa.",
+      "needs": [
+        "Xem trước lời nhắc sau khi thay đổi."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-046",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xuất lịch sử ngoại tuyến.",
+      "needs": [
+        "Xuất lịch sử trực tuyến."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-047",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Tôi không muốn xuất lịch sử.",
+      "needs": [
+        "Cho phép xuất lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-048",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Cấu hình lịch nhắc cho từng loại thuốc.",
+      "needs": [
+        "Cấu hình lịch nhắc cho toàn bộ thuốc."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-049",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xem báo cáo trên web.",
+      "needs": [
+        "Xem báo cáo trên điện thoại."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-050",
+      "split": "held_out",
+      "label": "NON_MATCH",
+      "feedback": "Xuất báo cáo tài chính.",
+      "needs": [
+        "Xuất báo cáo y tế."
+      ],
+      "expected_need_index": null,
+      "kind": "hard_negative",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-051",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Lịch sử",
+      "needs": [
+        "Xuất lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-052",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Tôi muốn mọi thứ tốt hơn.",
+      "needs": [
+        "Cấu hình nhắc nhở."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-053",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xuất dữ liệu lịch sử.",
+      "needs": [
+        "Xuất lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-054",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xem trước lịch nhắc nếu thay đổi múi giờ.",
+      "needs": [
+        "Xem trước lịch nhắc."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-055",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xuất lịch sử trên điện thoại.",
+      "needs": [
+        "Xuất lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-056",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Bật và tắt thông báo.",
+      "needs": [
+        "Bật thông báo."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-057",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xuất lịch sử dưới dạng CSV.",
+      "needs": [
+        "Xuất lịch sử dưới dạng PDF."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-058",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Không thể xem báo cáo.",
+      "needs": [
+        "Xem báo cáo."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-059",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xuất lịch sử.",
+      "needs": [
+        "Xuất lịch sử uống thuốc.",
+        "Tải xuống lịch sử."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-060",
+      "split": "held_out",
+      "label": "AMBIGUOUS",
+      "feedback": "Xem trước lời nhắc.",
+      "needs": [
+        "Xem trước lịch nhắc.",
+        "Người dùng cần xem trước nhắc nhở."
+      ],
+      "expected_need_index": null,
+      "kind": "ambiguous",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-061",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Xuất lịch sử.",
+      "needs": [
+        "Tải xuống lịch sử uống thuốc.",
+        "Xóa lịch sử."
+      ],
+      "expected_need_index": 0,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    },
+    {
+      "id": "held_out-062",
+      "split": "held_out",
+      "label": "MATCH",
+      "feedback": "Bật thông báo.",
+      "needs": [
+        "Tắt thông báo.",
+        "Cho phép bật thông báo."
+      ],
+      "expected_need_index": 1,
+      "kind": "positive",
+      "label_provenance": "Synthetic engineering label; not adjudicated by a BA or end user."
+    }
+  ]
+}

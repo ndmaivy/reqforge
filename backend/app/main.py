@@ -11,6 +11,7 @@ from app.api.router import api_router
 from app.api.schemas import HealthResponse
 from app.core.config import Settings, get_settings
 from app.core.error_handlers import register_exception_handlers
+from app.core.import_limits import ImportBodyGuard
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIdMiddleware
 from app.core.rate_limit import FixedWindowRateLimiter
@@ -51,6 +52,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         description="ReqForge modular-monolith REST API",
         lifespan=lifespan,
+    )
+    app.add_middleware(
+        ImportBodyGuard,
+        file_bytes=app_settings.max_import_bytes,
+        json_bytes=app_settings.import_preview_body_bytes,
     )
     app.add_middleware(RequestIdMiddleware)
     if app_settings.cors_origins:

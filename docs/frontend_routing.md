@@ -17,6 +17,8 @@ selection. API endpoints and business transitions are unchanged.
 | `/projects/:projectId/requirements` | Requirement list |
 | `/projects/:projectId/requirements/:requirementId` | Requirement detail |
 | `/projects/:projectId/analysis` | Analysis |
+| `/projects/:projectId/matching-review` | Matching review queue, server filters/pagination |
+| `/projects/:projectId/matching-review/:proposalId` | Matching proposal snapshot and BA resolution |
 | `/projects/:projectId/reports` | Reports, baselines and review statistics |
 | `/projects/:projectId/settings` | Project settings |
 | `/feedback/:token` | Existing public feedback form |
@@ -58,8 +60,8 @@ configuration or production endpoint was changed/queried for this audit.
 
 ## Screen loading and bundle audit
 
-Eight screens use `React.lazy`: project overview, feedback, needs, requirements,
-analysis, reports, project settings, and the public feedback form. Login,
+Nine screens use `React.lazy`: project overview, feedback, needs, requirements,
+analysis, matching review, reports, project settings, and the public feedback form. Login,
 registration, project list and navigation stay eager so the initial shell is
 interactive immediately. The shared chart code loads only when a chart screen is
 visited. Icons are grouped into one shared chunk instead of several tiny chunks.
@@ -83,6 +85,7 @@ Measured from production builds using the same installed dependencies and gzip:
 The initial JS graph is about 62.1% smaller (58.3% gzip). The total across all routes
 is slightly larger due to chunk boundaries and the loading/error handling. These
 numbers exclude CSS/images and are bundle sizes, not measured browser load times.
+These measurements predate Gap 2C; they are not a measurement of the matching UI build.
 Chart routes fetch their chart chunk in addition to the initial graph. No warning
 threshold was increased, and the build has no JS chunk above Vite's 500 KB warning.
 
@@ -104,6 +107,12 @@ Tests use Node's built-in test runner; the DOM suite uses jsdom with Vite transf
 and mocked HTTP responses. No backend, database or AI provider is contacted.
 Use Node 22.13+ or a current Node 24+ release for these tests. There is currently no
 frontend lint script. DOM tests are not full browser/backend E2E tests.
+
+Matching review retains `status`, `page`, `analysis_run_id` and `feedback_id` in
+search parameters. Selecting a proposal retains those filters. A copied detail URL
+loads its proposal independently of the current list page. Sidebar project switches
+use the destination project's list route; the previous proposal ID is not carried
+across projects. See [Gap 2C](gap2c_matching_review.md) for the API and E2E checklist.
 
 Before release, check on the target static host: refresh a copied detail URL,
 Ctrl/Cmd-click links into a new tab, Back/Forward through detail/list/project routes,
@@ -127,3 +136,24 @@ the existing Generate/Validate/Confirm/Reject/Approve/Reopen/report-export flows
   Validate/Revalidate/Approve/Reject/Reopen, Review History and report exports.
 - Confirm the Render static service uses `frontend`, publishes `dist`, and has
   the intended rewrite rules. Review before deployment; these changes do not deploy.
+
+## Gap 6C content version selectors
+
+Requirement detail now supports `version`, `versions_page`, `from_version` and
+`to_version` positive-integer query selectors. They retain read-only snapshot,
+comparison and pagination selection through refresh and Back/Forward while the
+session is authenticated. No new pathname route or auth redirect whitelist was
+added; login return still preserves only the safe pathname. History refresh does
+not rebase an open editor's captured If-Match token. See
+[Gap 6C](gap6c_requirement_versioning_frontend.md) for contracts, offline evidence
+and the integrated Gap 2 + Gap 6 Manual E2E checklist.
+
+
+## Matching Review drawer
+
+The existing proposal-detail pathname now opens a viewport drawer (full-screen
+dialog on mobile). The URL and filter queries remain authoritative; direct URLs,
+refresh and Back/Forward work without transient route state. Opening from the queue
+records a safe queue origin for Close; a direct-link Close replaces the detail with
+the same project's queue/query. Focus/background scroll are restored on close. See
+[Matching Review UX](gap2_matching_review_ux.md) for tests and manual checks.

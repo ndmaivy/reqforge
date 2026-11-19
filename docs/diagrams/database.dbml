@@ -84,6 +84,7 @@ Table public_feedback_forms {
 Table feedback {
   id uuid [pk]
   project_id uuid [not null, ref: > projects.id]
+  import_batch_id uuid
   content text [not null]
   source varchar(255)
   user_segment varchar(255)
@@ -106,6 +107,7 @@ Table feedback {
     status
     category
     (public_form_id, public_submission_key) [unique]
+    (id, project_id) [unique]
   }
 }
 
@@ -154,6 +156,10 @@ Table requirements {
   confidence decimal(5,4)
   created_at timestamp [not null]
   updated_at timestamp [not null]
+
+  indexes {
+    (id, project_id) [unique]
+  }
 }
 
 Table need_requirement_links {
@@ -258,3 +264,107 @@ Table requirement_baselines {
     project_id
   }
 }
+
+
+// Gap 6B: content snapshots; lifecycle decisions remain in review_decision_events.
+Table requirement_versions {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  requirement_id uuid [not null]
+  version_number int [not null, note: 'Positive; allocated under Requirement row lock']
+  snapshot_schema_version varchar(60) [not null]
+  content_snapshot jsonb [not null, note: 'No status/reviewer; includes source Need IDs and original provenance']
+  content_hash varchar(64) [not null]
+  validation_fingerprint varchar(64) [not null]
+  validation_fingerprint_version varchar(60) [not null]
+  change_kind varchar(30) [not null]
+  actor_type varchar(10) [not null]
+  actor_user_id uuid [ref: > users.id]
+  initiated_by_user_id uuid [ref: > users.id]
+  change_analysis_run_id uuid [ref: > analysis_runs.id]
+  proposal_source_analysis_run_id uuid [ref: > analysis_runs.id]
+  changed_fields jsonb [not null]
+  change_note text
+  recorded_at timestamp [not null]
+
+  indexes {
+    (requirement_id, version_number) [unique]
+    project_id
+  }
+  Note: 'Append-only trigger rejects UPDATE/DELETE. FKs RESTRICT. No legacy migration backfill.'
+}
+Ref: requirement_versions.(requirement_id, project_id) > requirements.(id, project_id) [delete: restrict]
+
+
+// IMP-01: retained import audit record; legacy feedback has no batch.
+Table feedback_import_batches {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  filename varchar(255) [not null]
+  imported_by_id uuid [not null, ref: > users.id]
+  imported_count int [not null, note: '> 0']
+  feedback_ids jsonb [not null, note: 'Immutable imported UUID list']
+  preview_id uuid [unique, note: 'Nullable for legacy batches; replay-safe confirmation']
+  source_snapshot jsonb [note: 'Immutable selected extracted text, imported text, source locations and digests']
+  created_at timestamptz [not null]
+  status varchar(10) [not null, default: 'ACTIVE', note: 'ACTIVE -> UNDONE once only']
+  undone_at timestamptz
+  undone_by_id uuid [ref: > users.id]
+  indexes {
+    (id, project_id) [unique]
+    (project_id, created_at, id)
+  }
+  Note: 'Project/User FKs RESTRICT; PostgreSQL trigger protects origin and batch history. No cascade deletion.'
+}
+Ref: feedback.(import_batch_id, project_id) > feedback_import_batches.(id, project_id) [delete: restrict]
+
+// CON-02 Option A: projections and retained decisions are separate from AI review history.
+Table feedback_conflict_cases {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  feedback_a_id uuid [not null]
+  feedback_b_id uuid [not null]
+  revision int [not null, default: 0]
+  status varchar(30) [not null, default: 'UNREVIEWED']
+  created_at timestamptz [not null]
+  indexes {
+    (project_id, feedback_a_id, feedback_b_id) [unique]
+    (id, project_id) [unique]
+    (project_id, created_at, id)
+  }
+  Note: 'Canonical a < b. Clarification may be followed by a new reviewed revision.'
+}
+Table feedback_conflict_review_events {
+  id uuid [pk]
+  case_id uuid [not null]
+  project_id uuid [not null]
+  sequence int [not null]
+  resolution varchar(30) [not null]
+  reviewer_id uuid [not null, ref: > users.id]
+  decided_at timestamptz [not null]
+  kept_feedback_id uuid
+  excluded_feedback_id uuid
+  review_note text
+  snapshot jsonb [not null]
+  indexes {
+    (case_id, sequence) [unique]
+    (id, project_id, excluded_feedback_id) [unique]
+    (project_id, case_id, sequence)
+  }
+  Note: 'Immutable UPDATE/DELETE trigger; canonical decision trigger; exclusion requires reason.'
+}
+Table feedback_exclusions {
+  feedback_id uuid [pk]
+  project_id uuid [not null]
+  event_id uuid [not null]
+  created_at timestamptz [not null]
+  indexes { project_id }
+  Note: 'Option A unused NEW only. Separate from ARCHIVED. No restoration in CON-02.'
+}
+Ref: feedback_conflict_cases.(feedback_a_id, project_id) > feedback.(id, project_id) [delete: restrict]
+Ref: feedback_conflict_cases.(feedback_b_id, project_id) > feedback.(id, project_id) [delete: restrict]
+Ref: feedback_conflict_review_events.(case_id, project_id) > feedback_conflict_cases.(id, project_id) [delete: restrict]
+Ref: feedback_conflict_review_events.(kept_feedback_id, project_id) > feedback.(id, project_id) [delete: restrict]
+Ref: feedback_conflict_review_events.(excluded_feedback_id, project_id) > feedback.(id, project_id) [delete: restrict]
+Ref: feedback_exclusions.(feedback_id, project_id) > feedback.(id, project_id) [delete: restrict]
+Ref: feedback_exclusions.(event_id, project_id, feedback_id) > feedback_conflict_review_events.(id, project_id, excluded_feedback_id) [delete: restrict]

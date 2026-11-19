@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import Feedback, FeedbackNeedLink, UserNeed
 from app.db.models.enums import UserNeedStatus
+from app.modules.feedback.eligibility import eligible_feedback
 
 
 class UserNeedRepository:
@@ -51,6 +52,7 @@ class UserNeedRepository:
                     .where(
                         FeedbackNeedLink.need_id == UserNeed.id,
                         Feedback.content.ilike(pattern),
+                        eligible_feedback(),
                     )
                 )
             )

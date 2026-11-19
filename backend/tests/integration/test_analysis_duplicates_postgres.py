@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text
 from app.core.exceptions import InvalidStateTransition
 from app.db.models import AnalysisRun, User
 from app.db.models.enums import AnalysisType
+from app.modules.analysis.need_matching.policy import configured_policy
 from app.modules.analysis.schemas import FeedbackAnalysisRequest, RequirementGenerationRequest
 from app.modules.analysis.service import AnalysisService
 from tests.api.test_analysis_duplicates import dispatch, run_data, setup_input
@@ -48,6 +49,7 @@ def enqueue(client, project, operation, identifier, key, pids, ready=None, relea
                         user,
                         key,
                         1,
+                        configured_policy(client.app.state.settings),
                     )
                 else:
                     run, reused = service.start_requirement_generation(

@@ -9,6 +9,7 @@ from app.ai.schemas.feedback_analysis import FeedbackAnalysisOutput
 from app.ai.schemas.requirement_generation import RequirementGenerationOutput
 from app.ai.schemas.requirement_validation import RequirementValidationOutput
 from app.core.exceptions import AIProviderError
+from tests.api.requirement_helpers import patch_requirement
 
 
 class FailingRealAIClient(AIClient):
@@ -201,7 +202,8 @@ def test_complete_human_in_the_loop_workflow(client):
     assert evidence["needs"][0]["id"] == need_id
     assert evidence["feedback"][0]["id"] == feedback_id
 
-    edited = client.patch(
+    edited = patch_requirement(
+        client,
         f"/api/v1/projects/{project_id}/requirements/{requirement_id}",
         json={"description": "The system shall present readable admissions content on mobile."},
     )
@@ -223,10 +225,13 @@ def test_complete_human_in_the_loop_workflow(client):
     )
     assert validation.status_code == 202
     wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
-    assert client.post(
-        f"/api/v1/projects/{project_id}/requirements/{requirement_id}/approve",
-        json={},
-    ).status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/requirements/{requirement_id}/approve",
+            json={},
+        ).status_code
+        == 200
+    )
     assert (
         client.patch(
             f"/api/v1/projects/{project_id}/requirements/{requirement_id}",
@@ -268,6 +273,23 @@ def test_confidence_values_and_null_persist_without_overwriting_matched_need(cli
     )
     matched_run = wait_run(client, project_id, analysis.json()["data"]["analysis_run_id"])
     assert matched_run["status"] == "COMPLETED"
+    # UNKNOWN semantics are no longer auto-linked just because the LLM selected an ID.
+    proposal = client.get(
+        f"/api/v1/projects/{project_id}/matching-proposals",
+        params={"analysis_run_id": matched_run["id"]},
+    ).json()["data"][0]
+    assert proposal["status"] == "PENDING_REVIEW"
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/matching-proposals/{proposal['id']}/resolve",
+            json={
+                "resolution": "LINK_EXISTING",
+                "need_id": need_id,
+                "review_note": "BA confirmed the same workflow intent.",
+            },
+        ).status_code
+        == 200
+    )
     need = client.get(f"/api/v1/projects/{project_id}/needs/{need_id}").json()["data"]
     assert need["confidence"] == "0.6123"
     assert len(need["supporting_feedback"]) == 2
@@ -278,9 +300,7 @@ def test_confidence_values_and_null_persist_without_overwriting_matched_need(cli
         json={"need_ids": [need_id]},
         headers=analysis_headers(),
     )
-    generation_run = wait_run(
-        client, project_id, generation.json()["data"]["analysis_run_id"]
-    )
+    generation_run = wait_run(client, project_id, generation.json()["data"]["analysis_run_id"])
     assert generation_run["status"] == "COMPLETED"
     assert generation_run["input_snapshot"]["prompt_version"] == "requirement_generation_v3"
     requirement = client.get(f"/api/v1/projects/{project_id}/requirements").json()["data"][0]
@@ -295,9 +315,9 @@ def test_confidence_values_and_null_persist_without_overwriting_matched_need(cli
     validation_run = wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
     assert validation_run["status"] == "COMPLETED"
     assert validation_run["input_snapshot"]["prompt_version"] == "requirement_validation_v6"
-    requirement = client.get(
-        f"/api/v1/projects/{project_id}/requirements/{requirement_id}"
-    ).json()["data"]
+    requirement = client.get(f"/api/v1/projects/{project_id}/requirements/{requirement_id}").json()[
+        "data"
+    ]
     assert requirement["issues"][0]["confidence"] == "0.4321"
 
     # Explicit null remains null in the current issue record on a later validation run.
@@ -308,9 +328,9 @@ def test_confidence_values_and_null_persist_without_overwriting_matched_need(cli
     )
     validation_run = wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
     assert validation_run["status"] == "COMPLETED"
-    requirement = client.get(
-        f"/api/v1/projects/{project_id}/requirements/{requirement_id}"
-    ).json()["data"]
+    requirement = client.get(f"/api/v1/projects/{project_id}/requirements/{requirement_id}").json()[
+        "data"
+    ]
     assert requirement["issues"][0]["confidence"] is None
     assert requirement["issues"][0]["source_analysis_run_id"] == validation_run["id"]
 

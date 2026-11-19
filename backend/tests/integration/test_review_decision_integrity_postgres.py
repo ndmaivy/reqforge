@@ -23,10 +23,10 @@ from app.db.models.enums import (
     ReviewSubjectType,
     UserNeedStatus,
 )
-from tests.postgres_safety import assert_postgres_error
+from tests.postgres_safety import assert_postgres_error, migration_head
 
 TEST_DATABASE_ENV = "REVIEW_DECISION_INTEGRITY_TEST_DATABASE_URL"
-EXPECTED_REVISION = "20261107_0011"
+EXPECTED_REVISION = migration_head()
 
 
 @pytest.fixture(scope="module")

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, UploadFile, status
+from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,9 +13,24 @@ from app.api.dependencies import get_current_user, get_session
 from app.api.schemas import DataResponse, ListResponse, PageMeta
 from app.db.models import FeedbackNeedLink, User
 from app.db.models.enums import FeedbackStatus
+from app.modules.feedback.conflict_reviews import ConflictResolution, ConflictReviewService
+from app.modules.feedback.contradictions import ContradictionResponse, ContradictionService
+from app.modules.feedback.exclusions import ExcludedFeedbackResponse, ExcludedFeedbackService
+from app.modules.feedback.import_batches import ImportBatchService
+from app.modules.feedback.import_preview import (
+    ImportConfirmation,
+    ImportPreviewResponse,
+    ImportPreviewService,
+)
 from app.modules.feedback.schemas import (
     FeedbackCreate,
+    FeedbackImportBatchDetail,
+    FeedbackImportBatchMember,
+    FeedbackImportBatchSummary,
+    FeedbackImportHistoryResponse,
     FeedbackImportResponse,
+    FeedbackListResponse,
+    FeedbackOriginResponse,
     FeedbackResponse,
     FeedbackUpdate,
     SimilarFeedbackResponse,
@@ -22,6 +39,119 @@ from app.modules.feedback.service import FeedbackService
 
 project_router = APIRouter(prefix="/projects/{project_id}/feedback", tags=["Feedback"])
 router = APIRouter(tags=["Feedback"])
+
+
+@project_router.get("/exclusions", response_model=ListResponse[ExcludedFeedbackResponse])
+def list_excluded_feedback(
+    project_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    decided_from: AwareDatetime | None = None,
+    decided_before: AwareDatetime | None = None,
+    reviewer_id: UUID | None = None,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows, total = ExcludedFeedbackService(session).list(
+        project_id,
+        user.id,
+        page,
+        page_size,
+        decided_from=decided_from,
+        decided_before=decided_before,
+        reviewer_id=reviewer_id,
+    )
+    return ListResponse(data=rows, meta=PageMeta(page=page, page_size=page_size, total=total))
+
+
+@project_router.get(
+    "/exclusions/{feedback_id}", response_model=DataResponse[ExcludedFeedbackResponse]
+)
+def get_excluded_feedback(
+    project_id: UUID,
+    feedback_id: UUID,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(data=ExcludedFeedbackService(session).get(project_id, feedback_id, user.id))
+
+
+@project_router.get("/contradiction-reviews/preview", response_model=DataResponse[dict])
+def preview_conflict(
+    project_id: UUID,
+    feedback_a_id: UUID,
+    feedback_b_id: UUID,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(
+        data=ConflictReviewService(session).inspect(
+            project_id,
+            feedback_a_id,
+            feedback_b_id,
+            user.id,
+        )
+    )
+
+
+@project_router.get("/contradiction-reviews", response_model=ListResponse[dict])
+def list_conflict_reviews(
+    project_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows, total = ConflictReviewService(session).list(project_id, user.id, page, page_size)
+    return ListResponse(data=rows, meta=PageMeta(page=page, page_size=page_size, total=total))
+
+
+@project_router.get("/contradiction-reviews/{case_id}", response_model=ListResponse[dict])
+def conflict_review_history(
+    project_id: UUID,
+    case_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows, total = ConflictReviewService(session).history(
+        project_id, case_id, user.id, page, page_size
+    )
+    return ListResponse(data=rows, meta=PageMeta(page=page, page_size=page_size, total=total))
+
+
+@project_router.post("/contradiction-reviews/resolve", response_model=DataResponse[dict])
+def resolve_conflict(
+    project_id: UUID,
+    payload: ConflictResolution,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(data=ConflictReviewService(session).resolve(project_id, payload, user.id))
+
+
+@project_router.get(
+    "/potential-contradictions",
+    response_model=ContradictionResponse,
+    summary="Read heuristic warnings for opposite feedback requests; not BA-confirmed conflicts",
+)
+def potential_contradictions(
+    project_id: UUID,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> ContradictionResponse:
+    return ContradictionService(session).list(project_id, current_user.id, page, page_size)
+
+
+def _single_feedback_response(session: Session, feedback) -> FeedbackResponse:
+    response = FeedbackResponse.model_validate(feedback)
+    response.origin = FeedbackOriginResponse.model_validate(
+        FeedbackService(session).describe_origin(feedback)
+    )
+    return response
 
 
 @project_router.post(
@@ -37,40 +167,65 @@ def create_feedback(
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[FeedbackResponse]:
     feedback = FeedbackService(session).create(project_id, payload, current_user.id)
-    return DataResponse(data=FeedbackResponse.model_validate(feedback))
+    return DataResponse(data=_single_feedback_response(session, feedback))
 
 
 @project_router.post(
     "/import",
-    status_code=status.HTTP_201_CREATED,
-    response_model=DataResponse[FeedbackImportResponse],
-    summary="Import feedback from CSV or XLSX",
+    response_model=DataResponse[ImportPreviewResponse],
+    deprecated=True,
+    summary="Preview upload (compatibility path); never saves Feedback",
 )
-def import_feedback(
+@project_router.post("/import/preview", response_model=DataResponse[ImportPreviewResponse])
+def preview_import(
     project_id: UUID,
     file: UploadFile,
     request: Request,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
-) -> DataResponse[FeedbackImportResponse]:
-    max_bytes = request.app.state.settings.max_import_bytes
-    content = file.file.read(max_bytes + 1)
-    if len(content) > max_bytes:
-        from app.core.exceptions import ImportFileError
+):
+    from app.db.models.enums import ProjectRole
+    from app.modules.projects.service import ProjectService
 
-        raise ImportFileError(f"Import file exceeds the {max_bytes}-byte limit")
-    items = FeedbackService(session).import_file(
-        project_id, file.filename, content, current_user.id
-    )
+    ProjectService(session).get(project_id, current_user.id, ProjectRole.EDITOR)
+    settings = request.app.state.settings
+    try:
+        content = file.file.read(settings.max_import_bytes + 1)
+        return DataResponse(
+            data=ImportPreviewService(session, settings).preview(
+                project_id,
+                current_user.id,
+                file.filename,
+                content,
+            )
+        )
+    finally:
+        file.file.close()
+
+
+@project_router.post(
+    "/import/confirm",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DataResponse[FeedbackImportResponse],
+)
+def confirm_import(
+    project_id: UUID,
+    payload: ImportConfirmation,
+    request: Request,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
     return DataResponse(
-        data=FeedbackImportResponse(
-            imported_count=len(items), feedback_ids=[item.id for item in items]
+        data=ImportPreviewService(session, request.app.state.settings).confirm(
+            project_id,
+            current_user.id,
+            payload,
         )
     )
 
 
 @project_router.get(
-    "", response_model=ListResponse[FeedbackResponse], summary="List a project's feedback inbox"
+    "", response_model=FeedbackListResponse, summary="List a project's feedback inbox"
 )
 def list_feedback(
     project_id: UUID,
@@ -84,9 +239,26 @@ def list_feedback(
     search: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    recorded_from: AwareDatetime | None = None,
+    recorded_before: AwareDatetime | None = None,
+    import_batch_id: UUID | None = None,
+    origin_kind: Literal["FILE_IMPORT", "MANUAL", "PUBLIC_FORM", "UNKNOWN"] | None = None,
+    tab: Literal["ACTIVE", "ARCHIVED"] | None = None,
+    channel: Literal[
+        "INTERVIEW",
+        "SURVEY",
+        "USABILITY_TEST",
+        "APP_REVIEW",
+        "SUPPORT",
+        "EMAIL",
+        "PUBLIC_FEEDBACK_FORM",
+        "MANUAL_RECORD",
+        "OTHER",
+    ]
+    | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
-) -> ListResponse[FeedbackResponse]:
+) -> FeedbackListResponse:
     items, total = FeedbackService(session).list(
         project_id,
         page,
@@ -100,9 +272,101 @@ def list_feedback(
         date_from,
         date_to,
         current_user.id,
+        recorded_from=recorded_from,
+        recorded_before=recorded_before,
+        import_batch_id=import_batch_id,
+        origin_kind=origin_kind,
+        tab=tab,
+        channel=channel,
+    )
+    return FeedbackListResponse(
+        data=[FeedbackResponse.model_validate(item) for item in items],
+        meta=PageMeta(page=page, page_size=page_size, total=total),
+    )
+
+
+@project_router.get("/import-batches", response_model=FeedbackImportHistoryResponse)
+def list_import_batches(
+    project_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    recorded_from: AwareDatetime | None = None,
+    recorded_before: AwareDatetime | None = None,
+    filename: str | None = Query(None, max_length=255),
+    status: Literal["ACTIVE", "UNDONE"] | None = None,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows, total = ImportBatchService(session).list(
+        project_id,
+        user.id,
+        page,
+        page_size,
+        recorded_from=recorded_from,
+        recorded_before=recorded_before,
+        filename=filename,
+        status=status,
+    )
+    return FeedbackImportHistoryResponse(
+        data=[FeedbackImportBatchSummary.model_validate(row) for row in rows],
+        meta=PageMeta(page=page, page_size=page_size, total=total),
+    )
+
+
+@project_router.get(
+    "/import-batches/{batch_id}", response_model=DataResponse[FeedbackImportBatchDetail]
+)
+def get_import_batch(
+    project_id: UUID,
+    batch_id: UUID,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(
+        data=FeedbackImportBatchDetail.model_validate(
+            ImportBatchService(session).get(project_id, batch_id, user.id)
+        )
+    )
+
+
+@project_router.post(
+    "/import-batches/{batch_id}/undo", response_model=DataResponse[FeedbackImportBatchDetail]
+)
+def undo_import_batch(
+    project_id: UUID,
+    batch_id: UUID,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(
+        data=FeedbackImportBatchDetail.model_validate(
+            ImportBatchService(session).undo(project_id, batch_id, user.id)
+        )
+    )
+
+
+@project_router.get(
+    "/import-batches/{batch_id}/feedback", response_model=ListResponse[FeedbackImportBatchMember]
+)
+def list_import_batch_feedback(
+    project_id: UUID,
+    batch_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    rows, total = ImportBatchService(session).list_feedback(
+        project_id, batch_id, user.id, page, page_size
     )
     return ListResponse(
-        data=[FeedbackResponse.model_validate(item) for item in items],
+        data=[
+            FeedbackImportBatchMember(
+                feedback_id=identifier,
+                feedback=FeedbackResponse.model_validate(item) if item is not None else None,
+            )
+            for identifier, item in rows
+        ],
         meta=PageMeta(page=page, page_size=page_size, total=total),
     )
 
@@ -119,7 +383,7 @@ def get_feedback(
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[FeedbackResponse]:
     feedback = FeedbackService(session).get(project_id, feedback_id, current_user.id)
-    response = FeedbackResponse.model_validate(feedback)
+    response = _single_feedback_response(session, feedback)
     links = session.scalars(
         select(FeedbackNeedLink)
         .where(FeedbackNeedLink.feedback_id == feedback_id)
@@ -144,7 +408,7 @@ def update_feedback(
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[FeedbackResponse]:
     feedback = FeedbackService(session).update(project_id, feedback_id, payload, current_user.id)
-    return DataResponse(data=FeedbackResponse.model_validate(feedback))
+    return DataResponse(data=_single_feedback_response(session, feedback))
 
 
 @project_router.post(
@@ -159,7 +423,7 @@ def archive_feedback(
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[FeedbackResponse]:
     feedback = FeedbackService(session).archive(project_id, feedback_id, current_user.id)
-    return DataResponse(data=FeedbackResponse.model_validate(feedback))
+    return DataResponse(data=_single_feedback_response(session, feedback))
 
 
 @project_router.delete(

@@ -28,6 +28,7 @@ from app.db.models.enums import (
     UserNeedStatus,
 )
 from app.modules.projects.service import ProjectService
+from app.modules.requirements import versions
 from app.modules.requirements.repository import RequirementRepository
 from app.modules.requirements.schemas import (
     RequirementApprovalRequest,
@@ -57,6 +58,7 @@ class RequirementService:
             source_type=payload.source_type,
             source_reference=payload.source_reference,
             additional_context=payload.additional_context,
+            actor_id=user_id,
         )
         self.session.commit()
         self.session.refresh(requirement)
@@ -75,6 +77,8 @@ class RequirementService:
         source_reference: str | None = None,
         additional_context: str | None = None,
         source_analysis_run_id: UUID | None = None,
+        actor_id: UUID | None = None,
+        initiated_by: UUID | None = None,
     ) -> Requirement:
         needs = self._get_source_needs(project_id, need_ids)
         requirement = self.repository.create(
@@ -95,6 +99,17 @@ class RequirementService:
         self.session.flush()
         for need in needs:
             self.session.add(NeedRequirementLink(need_id=need.id, requirement_id=requirement.id))
+        self.session.flush()
+        versions.append_version(
+            self.session,
+            requirement,
+            "AI_GENERATION" if generated_by is GeneratedByType.AI else "MANUAL_CREATE",
+            actor_id=actor_id,
+            initiated_by=initiated_by or actor_id,
+            run_id=source_analysis_run_id if generated_by is GeneratedByType.AI else None,
+            need_ids=[need.id for need in needs],
+            changed_fields=list(versions.TRACKED_FIELDS),
+        )
         return requirement
 
     def _get_source_needs(self, project_id: UUID, need_ids: list[UUID]) -> list[UserNeed]:
@@ -159,7 +174,12 @@ class RequirementService:
         )
 
     def update(
-        self, project_id: UUID, requirement_id: UUID, payload: RequirementUpdate, user_id: UUID
+        self,
+        project_id: UUID,
+        requirement_id: UUID,
+        payload: RequirementUpdate,
+        user_id: UUID,
+        if_match: str | None = None,
     ) -> Requirement:
         requirement = self.get(
             requirement_id,
@@ -170,14 +190,33 @@ class RequirementService:
         )
         if requirement.status not in {RequirementStatus.DRAFT, RequirementStatus.NEEDS_REVIEW}:
             raise InvalidStateTransition("Only draft or review requirements can be edited")
-        for field, value in payload.model_dump(exclude_unset=True).items():
+        before = versions.snapshot(requirement)
+        versions.ensure_consistent(requirement, getattr(requirement, "_version_head", None), before)
+        versions.check_precondition(requirement, if_match, required=True)
+        changes = payload.model_dump(exclude_unset=True)
+        changed = [key for key, value in changes.items() if getattr(requirement, key) != value]
+        if not changed:
+            self.session.commit()
+            return requirement
+        versions.capture_legacy(self.session, requirement, user_id)
+        for field, value in changes.items():
             setattr(requirement, field, value)
+        versions.append_version(
+            self.session,
+            requirement,
+            "HUMAN_EDIT",
+            actor_id=user_id,
+            initiated_by=user_id,
+            changed_fields=sorted(changed),
+        )
         requirement.updated_at = datetime.now(UTC)
         self.session.commit()
         self.session.refresh(requirement)
         return requirement
 
-    def reopen(self, project_id: UUID, requirement_id: UUID, user_id: UUID) -> Requirement:
+    def reopen(
+        self, project_id: UUID, requirement_id: UUID, user_id: UUID, if_match=None
+    ) -> Requirement:
         requirement = self.get(
             requirement_id,
             project_id=project_id,
@@ -187,6 +226,8 @@ class RequirementService:
         )
         if requirement.status is not RequirementStatus.APPROVED:
             raise InvalidStateTransition("Only approved requirements can be reopened")
+        versions.check_precondition(requirement, if_match)
+        versions.capture_legacy(self.session, requirement, user_id)
         proposal_snapshot = snapshot_requirement(requirement)
         approved_event = ReviewDecisionService.latest_decision_for_subject(
             self.session,
@@ -231,10 +272,12 @@ class RequirementService:
         requirement_id: UUID,
         payload: RequirementApprovalRequest,
         user_id: UUID,
+        if_match=None,
     ) -> Requirement:
         requirement = self.get(
             requirement_id, True, project_id, user_id, ProjectRole.EDITOR, for_update=True
         )
+        versions.check_precondition(requirement, if_match)
         outdated, validation_run_id = self.validation_state(requirement)
         has_open_high = any(
             issue.status is IssueStatus.OPEN and issue.severity is IssueSeverity.HIGH
@@ -257,7 +300,9 @@ class RequirementService:
             validation_status_snapshot="CURRENT",
         )
 
-    def reject(self, project_id: UUID, requirement_id: UUID, user_id: UUID) -> Requirement:
+    def reject(
+        self, project_id: UUID, requirement_id: UUID, user_id: UUID, if_match=None
+    ) -> Requirement:
         requirement = self.get(
             requirement_id,
             project_id=project_id,
@@ -265,6 +310,7 @@ class RequirementService:
             minimum_role=ProjectRole.EDITOR,
             for_update=True,
         )
+        versions.check_precondition(requirement, if_match)
         outdated, validation_run_id = self.validation_state(requirement)
         validation_status = (
             "NOT_RUN" if validation_run_id is None else "OUTDATED" if outdated else "CURRENT"
@@ -307,6 +353,7 @@ class RequirementService:
             raise InvalidStateTransition(
                 "Only requirements awaiting review can be approved or rejected"
             )
+        versions.capture_legacy(self.session, requirement, user_id)
         proposal_snapshot = snapshot_requirement(requirement)
         previous_status = requirement.status.value
         requirement.status = target
@@ -366,4 +413,4 @@ class RequirementService:
     def validation_is_current(self, requirement: Requirement, run: AnalysisRun | None) -> bool:
         return validation_is_current(
             requirement, run, self.repository.latest_reopened_at(requirement)
-        )
+        ) and versions.valid_run_binding(self.session, requirement, run)

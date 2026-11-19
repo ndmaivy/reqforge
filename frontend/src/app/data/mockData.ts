@@ -1,3 +1,4 @@
+import type { FeedbackOriginDto } from "../../types/feedback";
 export type ProjectStatus = 'Active' | 'Review' | 'Archived';
 export type Platform = 'Web' | 'Mobile' | 'Desktop' | 'Web + Mobile' | 'Other';
 export type FeedbackCategory = 'Unclassified' | 'Usability' | 'Feature Request' | 'Bug' | 'Complaint' | 'Suggestion' | 'Non-functional';
@@ -34,6 +35,9 @@ export interface Project {
 }
 
 export interface FeedbackItem {
+  excluded?: boolean;
+  origin?: FeedbackOriginDto | null;
+  recordedAt?: string | null;
   id: string;
   projectId: string;
   text: string;

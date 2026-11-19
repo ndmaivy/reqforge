@@ -1,0 +1,3 @@
+﻿content,source,user_segment,context,notes,feedback_date
+Cho phép đăng nhập bằng Google.,14_dependency_analysis.csv,TEST,CON-ANALYSIS,"Dữ liệu giả lập, không nhạy cảm",2026-01-15T08:00:00Z
+Không cho phép đăng nhập bằng Google.,14_dependency_analysis.csv,TEST,CON-ANALYSIS,"Dữ liệu giả lập, không nhạy cảm",2026-01-15T08:00:00Z

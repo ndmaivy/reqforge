@@ -17,6 +17,10 @@ export interface FeedbackDto {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  import_batch_id?: string | null;
+  recorded_at?: string | null;
+  origin?: FeedbackOriginDto | null;
+  exclusion?: { event_id: string; created_at: string } | null;
   grouped_needs?: Array<{ need_id: string; need_title: string; linked_at: string }>;
 }
 
@@ -48,6 +52,61 @@ export interface SimilarFeedbackDto {
 }
 
 export interface FeedbackImportResult {
+  import_batch_id?: string;
   imported_count: number;
   feedback_ids: string[];
+}
+
+export interface FeedbackImportBatchDto {
+  id: string;
+  project_id: string;
+  filename: string;
+  imported_by_id: string;
+  imported_count: number;
+  created_at: string;
+  status: "ACTIVE" | "UNDONE";
+  undone_at: string | null;
+  undone_by_id: string | null;
+}
+export interface FeedbackImportBatchDetailDto extends FeedbackImportBatchDto {
+  feedback_ids: string[];
+}
+
+export interface FeedbackImportBatchMemberDto {
+  feedback_id: string;
+  feedback: FeedbackDto | null;
+}
+
+export interface FeedbackSourceLocation {
+  format: "CSV" | "XLSX" | "DOCX" | "PDF";
+  page?: number | null; paragraph?: number | null; table?: number | null;
+  row?: number | null; column?: number | null; sheet?: string | null;
+  line_start?: number | null; line_end?: number | null;
+}
+export interface FeedbackOriginDto {
+  kind: "FILE_IMPORT" | "MANUAL" | "PUBLIC_FORM" | "UNKNOWN";
+  import_batch?: FeedbackImportBatchDto | null;
+  batch_position?: number | null;
+  location?: FeedbackSourceLocation | null;
+  extracted_content?: string | null;
+  was_edited?: boolean | null;
+}
+
+export interface FeedbackListFilters {
+  channel?: string;
+  status?: string;
+  source?: string;
+  category?: string;
+  search?: string;
+  recorded_from?: string;
+  recorded_before?: string;
+  import_batch_id?: string;
+  origin_kind?: FeedbackOriginDto["kind"];
+  tab?: "ACTIVE" | "ARCHIVED";
+}
+export interface ImportHistoryFilters {
+  recorded_from?: string;
+  recorded_before?: string;
+  filename?: string;
+  status?: "ACTIVE" | "UNDONE";
 }
