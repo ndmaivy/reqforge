@@ -1,3 +1,5 @@
+import { feedbackAction, feedbackPrimary } from "./feedbackActions";
+import { useContradictionWarning } from "../hooks/useContradictionWarning";
 import { feedbackViewParams, feedbackViews, readFeedbackView, type FeedbackView } from "../../utils/feedbackWorkspace";
 import { FeedbackImportPreview } from "./FeedbackImportPreview";
 import type { ImportPreviewDto, ImportConfirmationRequest } from "../../types/importPreview";
@@ -118,7 +120,7 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
         {/* Meta */}
         <div className="space-y-2.5">
           {[
-            { label: tr.common.source, value: `${sourceIcon[item.source] ?? ""} ${item.source}` },
+            { label: tr.feedbackWorkspace.collectionChannel, value: `${sourceIcon[item.source] ?? ""} ${item.source === "Other" ? tr.common.other : item.source}` },
             ...(item.sourceReference ? [{ label: tr.common.reference, value: item.sourceReference }] : []),
             ...(item.userSegment ? [{ label: tr.common.segment, value: item.userSegment }] : []),
             ...(item.context ? [{ label: tr.common.context, value: item.context }] : []),
@@ -645,6 +647,8 @@ export function FeedbackManagement({
   const [queryLoading, setQueryLoading] = useState(true);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const contradictionWarning = useContradictionWarning(project.id, feedback, refreshKey);
+  const warningCount = contradictionWarning?.pending ?? contradictionWarning?.total ?? 0;
   const queryTicket = useRef(0);
   useEffect(() => {
     const ticket = ++queryTicket.current;
@@ -809,9 +813,9 @@ export function FeedbackManagement({
               <p className="mt-1 text-sm text-slate-500">{tr.feedback.inboxSubtitle}</p>
             </div>
             {canEdit && <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setLocalShowImport(true)} className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Upload size={15} />Import</button>
-              <button onClick={() => setLocalShowRecord(true)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700"><Plus size={15} />{tr.feedbackWorkspace.add}</button>
-              <button onClick={openAnalyzeModal} className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-900"><Sparkles size={15} />{analysisSelection.size ? tr.feedback.analyzeSelected(analysisSelection.size) : tr.feedback.analyze}</button>
+              <button onClick={() => setLocalShowImport(true)} className={feedbackPrimary}><Upload size={15} />Import</button>
+              <button onClick={() => setLocalShowRecord(true)} className={feedbackAction}><Plus size={15} />{tr.feedbackWorkspace.add}</button>
+              <button onClick={openAnalyzeModal} className={feedbackAction}><Sparkles size={15} />{analysisSelection.size ? tr.feedback.analyzeSelected(analysisSelection.size) : tr.feedback.analyze}</button>
               <button onClick={() => setShowPublicLink(true)} title={tr.feedbackWorkspace.publicLink} aria-label={tr.feedbackWorkspace.publicLink} className="rounded-lg border border-slate-200 p-2.5 text-slate-500"><Link2 size={16} /></button>
             </div>}
           </header>
@@ -822,12 +826,17 @@ export function FeedbackManagement({
             if (next >= 0) { event.preventDefault(); links[next].focus(); links[next].click(); }
           }}>
             {feedbackViews.map((view) => <Link key={view} id={`feedback-tab-${view}`} role="tab" aria-selected={activeView === view} aria-controls={`feedback-panel-${view}`} tabIndex={activeView === view ? 0 : -1}
-              to={{ search: `?${feedbackViewParams(params, view)}` }}
+              aria-label={tr.feedbackWorkspace.tabs[view]} to={{ search: `?${feedbackViewParams(params, view)}` }}
               className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeView === view ? "border-blue-800 bg-blue-50 text-blue-900" : "border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
-              {tr.feedbackWorkspace.tabs[view]}
+              {tr.feedbackWorkspace.tabs[view]}{view === "contradictions" && warningCount > 0 && <span data-contradiction-badge className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-red-700 px-1.5 text-xs text-white" aria-label={tr.feedbackWorkspace.viewContradictions}>{contradictionWarning?.pending ?? "!"}</span>}
             </Link>)}
           </nav>
           <section id="feedback-panel-inbox" role="tabpanel" aria-labelledby="feedback-tab-inbox" hidden={activeView !== "inbox"} style={activeView !== "inbox" ? { display: "none" } : undefined}>
+          {warningCount > 0 && <aside data-contradiction-warning role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900">
+            <p className="min-w-0 flex-1 text-sm font-medium">{contradictionWarning?.pending !== undefined ? tr.feedbackWorkspace.pendingWarning(warningCount) : tr.feedbackWorkspace.legacyWarning(warningCount)}</p>
+            <button onClick={() => switchView("contradictions")} className={feedbackPrimary}>{tr.feedbackWorkspace.viewContradictions}</button>
+          </aside>}
+          {contradictionWarning?.error && <p className="mb-3 text-sm text-amber-800">{tr.feedbackWorkspace.warningError} <button className="rounded border px-2 py-1" onClick={refreshResults}>{tr.common.retry}</button></p>}
           {/* Summary Stats */}
           <div className="grid grid-cols-2 gap-3 mb-5 xl:grid-cols-4">
             {[
@@ -869,17 +878,17 @@ export function FeedbackManagement({
           </div>
 
           <div className="mb-4 space-y-2 rounded-lg border border-slate-200 p-3" data-feedback-filters>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="text-xs text-slate-600">{tr.feedbackFilters.from}<input type="date" aria-label={tr.feedbackFilters.from} value={dateFrom} onChange={(event) => changeFilter("fb_from", event.target.value)} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
-              <label className="text-xs text-slate-600">{tr.feedbackFilters.to}<input type="date" aria-label={tr.feedbackFilters.to} value={dateTo} onChange={(event) => changeFilter("fb_to", event.target.value)} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
-              <label className="text-xs text-slate-600">{tr.feedbackFilters.origin}<select aria-label={tr.feedbackFilters.origin} value={originKind} onChange={(event) => { changeFilters({ fb_origin: event.target.value, fb_batch: "" }); }} className="mt-1 block w-full rounded border p-2 text-sm">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.from}<input type="date" aria-label={tr.feedbackFilters.from} value={dateFrom} onChange={(event) => changeFilter("fb_from", event.target.value)} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.to}<input type="date" aria-label={tr.feedbackFilters.to} value={dateTo} onChange={(event) => changeFilter("fb_to", event.target.value)} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">{tr.feedbackFilters.origin}<select aria-label={tr.feedbackFilters.origin} value={originKind} onChange={(event) => { changeFilters({ fb_origin: event.target.value, fb_batch: "" }); }} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm">
                 <option value="">{tr.feedbackFilters.allOrigins}</option><option value="FILE_IMPORT">{tr.feedbackFilters.file}</option><option value="MANUAL">{tr.feedbackFilters.manual}</option><option value="PUBLIC_FORM">{tr.feedbackFilters.public}</option><option value="UNKNOWN">{tr.feedbackFilters.unknown}</option>
               </select></label>
               <ImportBatchFilter key={project.id} projectId={project.id} value={batchId} refreshKey={refreshKey} onChange={(value) => { changeFilters({ fb_batch: value, fb_origin: value ? "FILE_IMPORT" : "" }); }} />
             </div>
-            <p className="text-xs text-slate-500">{tr.feedbackFilters.help} {tr.feedbackFilters.timezone}: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+            <p className="text-xs text-slate-500"><span title={tr.feedbackFilters.help}>{tr.feedbackWorkspace.filterHelp}</span> {tr.feedbackFilters.timezone}: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
             {invalidWindow && <p role="alert" className="text-sm text-red-700">{tr.feedbackFilters.invalid}</p>}
-            <div className="flex gap-3"><button onClick={clearFilters} className="text-sm text-blue-800 underline">{tr.feedbackFilters.clear}</button><button onClick={refreshResults} className="text-sm text-blue-800 underline">{tr.feedbackFilters.refresh}</button></div>
+            <div className="flex gap-3"><button onClick={clearFilters} className={feedbackAction}>{tr.feedbackFilters.clear}</button><button onClick={refreshResults} className={feedbackAction}>{tr.feedbackFilters.refresh}</button></div>
           </div>
 
           {analysisSelection.size > 0 && (
@@ -916,7 +925,7 @@ export function FeedbackManagement({
               <table className="w-full min-w-[700px]">
                 <thead>
                   <tr style={{ background: "#F8FAFC", borderBottom: "1px solid var(--border)" }}>
-                    {["ID", tr.feedback.feedbackColumn, tr.common.source, tr.feedbackFilters.recordedAt, tr.common.status, tr.feedback.analyze, ""].map((col) => (
+                    {["ID", tr.feedback.feedbackColumn, tr.feedbackWorkspace.collectionChannel, tr.feedbackFilters.recordedAt, tr.common.status, tr.feedback.analyze, ""].map((col) => (
                       <th key={col} className="px-4 py-3 text-left" style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", letterSpacing: "0.04em", textTransform: "uppercase" }}>{col}</th>
                     ))}
                   </tr>
@@ -943,13 +952,14 @@ export function FeedbackManagement({
                           <p style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.4 }} className="line-clamp-2">"{fb.text}"</p>
                           {fb.context && <p style={{ fontSize: "11px", color: "#94A3B8", marginTop: "2px" }}>{fb.context}</p>}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="px-4 py-3 whitespace-nowrap" title={tr.feedbackWorkspace.channelHelp}>
                           <span style={{ fontSize: "12px", color: "#64748B" }}>
-                            {sourceIcon[fb.source] ?? ""} {fb.source}
+                            {sourceIcon[fb.source] ?? ""} {fb.source === "Other" ? tr.common.other : fb.source}
                           </span>
+                          {fb.origin?.kind === "FILE_IMPORT" && <p className="text-xs text-slate-500">{tr.feedbackWorkspace.importChannel}</p>}
                           {fb.sourceReference && <p style={{ fontSize: "10.5px", color: "#94A3B8", marginTop: "1px" }}>{fb.sourceReference}</p>}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="px-4 py-3 whitespace-nowrap" title={tr.feedbackWorkspace.channelHelp}>
                           <span style={{ fontSize: "12px", color: "#64748B" }}>{fb.recordedAt ? new Date(fb.recordedAt).toLocaleString(lang === "VI" ? "vi-VN" : "en-US") : tr.feedbackFilters.unknownDate}</span>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
@@ -1010,10 +1020,10 @@ export function FeedbackManagement({
               onSelectBatch={openBatch} onClose={() => switchView("inbox")} onUndone={async () => { setSelected(null); setOpenActionMenu(null); await onRetry(); setRefreshKey((v) => v + 1); }} />}
           </section>
           <section id="feedback-panel-contradictions" role="tabpanel" aria-labelledby="feedback-tab-contradictions" hidden={activeView !== "contradictions"} style={activeView !== "contradictions" ? { display: "none" } : undefined}>
-            {(visitedViews.has("contradictions") || activeView === "contradictions") && <FeedbackContradictions key={project.id} projectId={project.id} canEdit={canEdit} onUpdated={() => { setSelected(null); setRefreshKey((v) => v + 1); void onRetry(); }} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} />}
+            {(visitedViews.has("contradictions") || activeView === "contradictions") && <FeedbackContradictions key={project.id} projectId={project.id} active={activeView === "contradictions"} refreshKey={refreshKey} feedbackRevision={feedback} canEdit={canEdit} onUpdated={() => { setSelected(null); setRefreshKey((v) => v + 1); void onRetry(); }} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} />}
           </section>
           <section id="feedback-panel-excluded" role="tabpanel" aria-labelledby="feedback-tab-excluded" hidden={activeView !== "excluded"} style={activeView !== "excluded" ? { display: "none" } : undefined}>
-            {(visitedViews.has("excluded") || activeView === "excluded") && <ExcludedFeedback key={project.id} projectId={project.id} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} onOpenBatch={openBatch} />}
+            {(visitedViews.has("excluded") || activeView === "excluded") && <ExcludedFeedback key={project.id} projectId={project.id} active={activeView === "excluded"} refreshKey={refreshKey} onClose={() => switchView("inbox")} onOpenFeedback={(id) => { void handleOpenFeedback({ id }, true); }} onOpenBatch={openBatch} />}
           </section>
         </div>
       </div>
@@ -1128,11 +1138,11 @@ export function FeedbackManagement({
             </div>
           )}
           <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: "var(--border)" }}>
-            <button onClick={closeRecord} className="px-4 py-2 rounded-md border hover:bg-gray-50"
+            <button onClick={closeRecord} className={feedbackAction}
               style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>Cancel</button>
             <button onClick={handleRecord}
               disabled={recording}
-              className="flex items-center gap-2 px-4 py-2 rounded-2xl text-white hover:opacity-90 disabled:opacity-70"
+              className={feedbackPrimary}
               style={{ background: "var(--primary)", fontSize: "13px", fontWeight: 500, border: "1.5px solid #60A5FA" }}>
               {recording ? <Loader size={14} className="animate-spin" /> : <Plus size={14} />}
               {recording ? "Recording..." : "Record Feedback"}

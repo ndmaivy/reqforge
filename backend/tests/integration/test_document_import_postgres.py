@@ -121,4 +121,7 @@ def test_postgres_preview_unique_and_source_snapshot_immutable_guards(client):
         )
         session.expire_all()
         assert session.get(FeedbackImportBatch, batch.id).source_snapshot == original
-    assert engine.url.port == 55444  # Never execute this destructive test on Manual databases.
+    assert (engine.url.database, engine.url.port) in {
+        ("reqforge_file_api_test", 55444),
+        ("reqforge_tests12_api_test", 55447),
+    }  # Never execute this destructive test on Manual databases.

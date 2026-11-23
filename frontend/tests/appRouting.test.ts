@@ -23,6 +23,7 @@ let matchingGate;
 let eligibleNeedsFailure;
 let contradictionRows, contradictionFailure;
 let conflictState, conflictEvents, conflictFailure;
+let conflictReason = "analysis_history";
 let exclusionRows, exclusionFailure, exclusionDetailFailure;
 let documentPreview, documentPreviewFailure, documentConfirmFailure, confirmedImports, confirmedPayload;
 let versionRows, versionFailure, versionDetailFailure, versionCompareFailure, patchFailure, issueRows;
@@ -63,6 +64,7 @@ beforeEach(() => {
   versionRows = []; versionFailure = 0; versionDetailFailure = 0; versionCompareFailure = 0; patchFailure = 0; issueRows = [];
   feedbackFilterContract = "ingestion_v1";
   contradictionRows = []; contradictionFailure = 0;
+  conflictReason = "analysis_history";
   conflictState = null; conflictEvents = []; conflictFailure = 0;
   exclusionRows = []; exclusionFailure = 0; exclusionDetailFailure = 0;
   documentPreview = documentPreviewFixture(); documentPreviewFailure = null; documentConfirmFailure = null; confirmedImports = 0; confirmedPayload = null;
@@ -111,7 +113,7 @@ beforeEach(() => {
         if (projectRole === "VIEWER") return response({}, 403);
         if (conflictFailure) {
           conflictState.token = "b".repeat(64);
-          return response({ error: { message: "Private SQL error", details: { reason: "analysis_history" } } }, conflictFailure);
+          return response({ error: { message: "Private SQL error", details: { reason: conflictReason, feedback_id: conflictState.feedback[1].id, current: conflictState } } }, conflictFailure);
         }
         const payload = JSON.parse(init.body);
         if (payload.expected_token !== conflictState.token) return response({}, 409);
@@ -141,7 +143,7 @@ beforeEach(() => {
       return response({ data: contradictionRows.slice((page - 1) * size, page * size),
         meta: { page, page_size: size, total: contradictionRows.length },
         algorithm_version: "feedback_opposition_vi_en_v1", scope: "NON_ARCHIVED_PROJECT_FEEDBACK",
-        scanned_feedback_count: 2, recognized_feedback_count: 2 });
+        scanned_feedback_count: 2, recognized_feedback_count: 2, pending_pair_count: contradictionRows.filter((pair) => pair.review?.status !== "RESOLVED").length });
     }
     if (path.startsWith("/api/v1/public/feedback/")) return response({ data: {
       title: "Public routing form", project_name: "Public project", product_name: "Public product", description: "Feedback without authentication", allowed_metadata_options: [],
@@ -229,6 +231,14 @@ beforeEach(() => {
     }
     if (path.endsWith("/analysis/feedback")) { lastRunType = "feedback"; return response({ data: { analysis_run_id: RUN, status: "PENDING" } }); }
     if (path.endsWith(`/needs/${CREATED_NEED}`)) return createdNeed ? response({ data: createdNeed }) : response({}, 404);
+    if (method === "POST" && path.endsWith("/feedback")) {
+      const body = JSON.parse(init.body);
+      const created = { id: crypto.randomUUID(), project_id: path.match(/projects\/([^/]+)/)?.[1],
+        ...body, status: "NEW", is_noise: false, category: null, created_at: date, updated_at: date,
+        origin: { kind: "MANUAL", import_batch: null, batch_position: null } };
+      matchingFeedback.push(created);
+      return response({ data: created }, 201);
+    }
     const feedbackRoute = path.match(/\/projects\/([^/]+)\/feedback\/([^/]+)(?:\/(similar|archive))?$/);
     if (feedbackRoute) {
       const row = matchingFeedback.find((item) => item.id === feedbackRoute[2] && item.project_id === feedbackRoute[1]);
@@ -359,7 +369,7 @@ async function until(check: () => unknown) {
   assert.ok(check(), dom.window.document.body.textContent);
 }
 function text() { return dom.window.document.body.textContent ?? ""; }
-function button(label: string) { return [...document.querySelectorAll("button, a[role=tab]")].find((item) => !item.closest('[aria-hidden="true"], [hidden]') && item.textContent?.trim() === label); }
+function button(label: string) { return [...document.querySelectorAll("button, a[role=tab]")].find((item) => !item.closest('[aria-hidden="true"], [hidden]') && (item.getAttribute("role") === "tab" ? item.getAttribute("aria-label") : item.textContent?.trim()) === label); }
 async function click(element) {
   assert.ok(element, "Expected clickable element");
   await React.act(async () => { element.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, button: 0 })); });
@@ -2745,10 +2755,10 @@ test("BA confirmation traps focus, Escape cancels without discarding the note or
   const dialog = document.querySelector('[role="alertdialog"]');
   assert.ok(dialog && dialog.getAttribute("aria-modal") === "true");
   const controls = dialog.querySelectorAll("button");
-  assert.ok(document.activeElement === controls[1]);
-  await React.act(async () => controls[1].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true })));
   assert.ok(document.activeElement === controls[0]);
-  await React.act(async () => controls[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await React.act(async () => controls[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true })));
+  assert.ok(document.activeElement === controls[1]);
+  await React.act(async () => controls[1].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.ok(!document.querySelector('[role="alertdialog"]'));
   assert.ok(document.activeElement === trigger);
   assert.equal(document.querySelector("[data-conflict-review] textarea").value, "Bản nháp không bị mất khi hủy xác nhận");
@@ -2766,4 +2776,166 @@ test("Feedback layout retains responsive tabs, wrapping actions and a contained 
   const table = workspacePanel("inbox").querySelector("table");
   assert.ok(table.classList.contains("min-w-[700px]"));
   assert.ok(table.parentElement.classList.contains("overflow-x-auto"));
+});
+
+test("CON03 returning to a retained empty tab refetches active exclusions after KEEP", async () => {
+  setupConflictReview();
+  await mount(`/projects/${P1}/feedback?fb_view=excluded`);
+  await until(() => excludedPanel()?.textContent.includes("Không có Feedback bị loại trừ phù hợp"));
+  const before = requests.filter((r) => r.path.endsWith("/feedback/exclusions")).length;
+  await click(workspaceTab("contradictions"));
+  await until(() => button("Xem xét mâu thuẫn"));
+  await click(button("Xem xét mâu thuẫn"));
+  await until(() => document.querySelector("[data-conflict-review] textarea"));
+  await click(document.querySelector("input[value='KEEP_A_EXCLUDE_B']"));
+  await change(document.querySelector("[data-conflict-review] textarea"), "Lý do loại B đã được lưu");
+  await click(button("Áp dụng quyết định")); await click(button("Xác nhận quyết định"));
+  await until(() => conflictState.status === "RESOLVED");
+  exclusionRows = [exclusionFixture()];
+  await click(workspaceTab("excluded"));
+  await until(() => excludedPanel()?.querySelector('[data-exclusion="excluded-0"]'));
+  assert.ok(requests.filter((r) => r.path.endsWith("/feedback/exclusions")).length > before);
+  assert.equal(excludedPanel().querySelectorAll("[data-exclusion]").length, 1);
+});
+
+test("CON03 tab activation picks up another reviewer's exclusion and refresh/reset keeps it", async () => {
+  await mount(`/projects/${P1}/feedback?fb_view=excluded`);
+  await until(() => excludedPanel()?.textContent.includes("Không có Feedback bị loại trừ phù hợp"));
+  await click(workspaceTab("inbox"));
+  exclusionRows = [exclusionFixture()];
+  await click(workspaceTab("excluded"));
+  await until(() => excludedPanel()?.querySelector("[data-exclusion]"));
+  await click(button("Làm mới"));
+  await until(() => excludedPanel()?.querySelector("[data-exclusion]"));
+  await click(button("Xóa bộ lọc"));
+  await until(() => excludedPanel()?.querySelector("[data-exclusion]"));
+  assert.equal(excludedPanel().querySelectorAll("[data-exclusion]").length, 1);
+  assert.equal(requests.filter((r) => r.method !== "GET").length, 0);
+});
+
+const warningBadge = () => document.querySelector("[data-contradiction-badge]");
+const warningBox = () => document.querySelector("[data-contradiction-warning]");
+
+test("Tests12 inbox warns about suspected pairs and offers a direct BA queue action without polling", async () => {
+  contradictionRows = [contradictionFixture()];
+  await mount(`/projects/${P1}/feedback`);
+  await until(() => warningBox());
+  assert.ok(warningBox().textContent.includes("1 cặp nghi ngờ cần BA"));
+  assert.equal(warningBadge().textContent, "1");
+  const reads = requests.filter((r) => r.path.endsWith("/potential-contradictions")).length;
+  await React.act(async () => new Promise((resolve) => setTimeout(resolve, 220)));
+  assert.equal(requests.filter((r) => r.path.endsWith("/potential-contradictions")).length, reads);
+  await click(button("Xem mâu thuẫn"));
+  await until(() => contradictionPanel()?.querySelector("article"));
+  assert.equal(workspaceTab("contradictions").getAttribute("aria-selected"), "true");
+  assert.equal(requests.filter((r) => r.method !== "GET").length, 0);
+});
+
+test("Tests12 import confirmation refreshes contradiction warning without a browser reload", async () => {
+  await openDocumentImport("file.csv"); await extractDocument();
+  await until(() => requests.some((r) => r.path.endsWith("/potential-contradictions")));
+  assert.equal(warningBadge(), null);
+  contradictionRows = [contradictionFixture()];
+  await click(button("Xác nhận Import"));
+  await until(() => document.querySelector("[data-import-confirmed]"));
+  await until(() => warningBadge()?.textContent === "1");
+  assert.equal(confirmedImports, 1);
+});
+
+test("Tests12 saving a feedback edit refreshes the warning independently of inbox filters", async () => {
+  setupFileOrigins(); contradictionRows = [contradictionFixture()];
+  await mount(`/projects/${P1}/feedback`); await until(() => warningBadge());
+  await openFeedbackRow(matchingFeedback[0].content);
+  await click(button("Chỉnh sửa"));
+  await change(document.querySelector("[data-feedback-detail] textarea"), "Nội dung mới không mâu thuẫn");
+  contradictionRows = [];
+  await click(button("Lưu"));
+  await until(() => !document.querySelector("[data-feedback-detail] textarea"));
+  await until(() => !warningBadge());
+  await until(() => requests.filter((r) => r.path.endsWith("/potential-contradictions")).length >= 2);
+});
+
+for (const resolution of ["KEEP_A_EXCLUDE_B", "NEEDS_CLARIFICATION"]) test(`Tests12 ${resolution} updates pending badge while clarification remains actionable`, async () => {
+  setupConflictReview(); await openConflictReview(); await until(() => warningBadge());
+  await click(document.querySelector(`input[value='${resolution}']`));
+  await change(document.querySelector("[data-conflict-review] textarea"), "BA xác nhận lý do");
+  await click(button("Áp dụng quyết định")); await click(button("Xác nhận quyết định"));
+  await until(() => conflictEvents.length === 1);
+  if (resolution === "NEEDS_CLARIFICATION") await until(() => warningBadge()?.textContent === "1");
+  else await until(() => !warningBadge());
+});
+
+for (const reason of ["analysis_history", "stale"]) test(`Tests12 409 ${reason} has a distinct explanation and dependency identifies blocked feedback`, async () => {
+  setupConflictReview(); await openConflictReview();
+  conflictReason = reason; conflictFailure = 409;
+  await click(document.querySelector("input[value='KEEP_A_EXCLUDE_B']"));
+  await change(document.querySelector("[data-conflict-review] textarea"), "Bản nháp còn nguyên");
+  await click(button("Áp dụng quyết định")); await click(button("Xác nhận quyết định"));
+  await until(() => document.querySelector("[data-conflict-review] [role=alert]"));
+  const alert = document.querySelector("[data-conflict-review] [role=alert]").textContent;
+  if (reason === "analysis_history") {
+    assert.ok(alert.includes("Feedback không thể bị loại"));
+    assert.ok(alert.includes(SECOND_NEED) && alert.includes("Không cho phép đăng nhập Google"));
+    assert.ok(alert.includes("Chọn Cần làm rõ"));
+    assert.ok(!alert.includes("Dữ liệu hoặc quyết định đã thay đổi"));
+  } else {
+    assert.ok(alert.includes("Dữ liệu hoặc quyết định đã thay đổi"));
+    assert.ok(!alert.includes("Feedback không thể bị loại"));
+  }
+  assert.equal(document.querySelector("[data-conflict-review] textarea").value, "Bản nháp còn nguyên");
+  assert.equal(requests.filter((r) => r.path.endsWith("/contradiction-reviews/resolve")).length, 1);
+});
+
+test("Tests12 KEEP is disabled for a pair with an existing exclusion; clarification stays available", async () => {
+  setupConflictReview(); conflictState.feedback[0].excluded = true;
+  await openConflictReview();
+  assert.equal(document.querySelector("input[value='KEEP_A_EXCLUDE_B']").disabled, true);
+  assert.equal(document.querySelector("input[value='KEEP_B_EXCLUDE_A']").disabled, true);
+  assert.equal(document.querySelector("input[value='NEEDS_CLARIFICATION']").disabled, false);
+  assert.ok(text().includes("Cần làm rõ không khôi phục exclusion"));
+});
+
+test("Tests12 resolved cards are neutral while clarification stays highlighted; decisions align Cancel then Confirm", async () => {
+  contradictionRows = ["UNREVIEWED", "CLARIFICATION_REQUIRED", "RESOLVED"].map((status, index) => {
+    const pair = contradictionFixture(index); pair.feedback_a.id = `a-${index}`; pair.feedback_b.id = `b-${index}`;
+    pair.review = { status }; return pair;
+  });
+  await mount(`/projects/${P1}/feedback?fb_view=contradictions`);
+  await until(() => contradictionPanel()?.querySelectorAll("article").length >= 3);
+  assert.ok(document.querySelector('[data-conflict-status="RESOLVED"]').classList.contains("bg-slate-50"));
+  assert.ok(document.querySelector('[data-conflict-status="CLARIFICATION_REQUIRED"]').classList.contains("bg-amber-50"));
+});
+
+test("Tests12 PDF general warnings appear once while candidate-specific warnings stay local", async () => {
+  documentPreview.warnings = ["PDF_READING_ORDER_REVIEW", "PDF_COLUMNS_PAGE_1"];
+  documentPreview.rows.forEach((row) => row.warnings = ["PDF_BOUNDARIES_REVIEW"]);
+  documentPreview.rows[0].warnings.push("POSSIBLE_HEADING");
+  await openDocumentImport("ambiguous.pdf"); await extractDocument();
+  const content = document.querySelector("[data-import-preview]").textContent;
+  const boundary = "Các dòng vật lý được nhóm thành ứng viên";
+  assert.equal(content.split(boundary).length - 1, 1);
+  assert.ok(content.includes("Trang 1 có bố cục cột chưa rõ"));
+  assert.ok(document.querySelector('[data-import-preview-row="1"]').textContent.includes("Đây có thể là tiêu đề"));
+  assert.ok(!document.querySelector('[data-import-preview-row="2"]').textContent.includes(boundary));
+});
+
+test("Tests12 collection channel stays separate from imported file provenance", async () => {
+  setupFileOrigins(); matchingFeedback.forEach((row) => row.source = "unrecognized-file-source");
+  await mount(`/projects/${P1}/feedback`); await until(() => feedbackTableRows().length > 0);
+  assert.ok(feedbackTableRows()[0].textContent.includes("Nhập từ file"));
+  assert.ok(feedbackTableRows()[0].textContent.includes("Khác"));
+  assert.ok(workspacePanel("inbox").querySelector("thead").textContent.includes("Kênh thu thập"));
+});
+
+test("Tests12 adding manual feedback updates the suspected-pair warning without reloading", async () => {
+  await mount(`/projects/${P1}/feedback`);
+  await until(() => requests.some((r) => r.path.endsWith("/potential-contradictions")));
+  assert.equal(warningBadge(), null);
+  await click(button("Thêm phản hồi"));
+  await change(document.querySelector("textarea"), "Cho phép đăng nhập bằng Google.");
+  contradictionRows = [contradictionFixture()];
+  await click(button("Record Feedback"));
+  await until(() => requests.some((r) => r.method === "POST" && r.path.endsWith("/feedback")));
+  await until(() => warningBadge()?.textContent === "1");
+  assert.equal(matchingFeedback.length, 1);
 });

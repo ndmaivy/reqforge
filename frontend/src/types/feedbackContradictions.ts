@@ -24,6 +24,8 @@ export interface FeedbackContradictionDto {
 }
 
 export interface FeedbackContradictionsResponse extends ListResponse<FeedbackContradictionDto> {
+  pending_pair_count?: number;
+  ordering?: "PENDING_THEN_RESOLVED_UUID";
   algorithm_version: string;
   scope: "NON_ARCHIVED_PROJECT_FEEDBACK";
   scanned_feedback_count: number;

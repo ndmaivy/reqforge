@@ -10,7 +10,7 @@ export function FeedbackConfirmation({ label, children, onCancel }: {
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
     const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>("button");
-    buttons?.[buttons.length - 1]?.focus();
+    (dialog.current?.querySelector<HTMLButtonElement>("[data-confirm-cancel]") ?? buttons?.[buttons.length - 1])?.focus();
     return () => { if (trigger?.isConnected) trigger.focus(); };
   }, []);
   return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">

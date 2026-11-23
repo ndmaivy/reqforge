@@ -72,6 +72,7 @@ def _truncate_statements(connection):
         "reqforge_gap2_gap6_manual_test",
         "reqforge_imp01_manual_test",
         "reqforge_imp_con_manual_test",
+        "reqforge_imp_con_file_manual_test",
     ],
 )
 def test_fixture_rejects_unapproved_database_before_creating_engine(
@@ -174,6 +175,8 @@ def test_non_postgres_test_url_is_rejected():
         ("reqforge_con02_final_api_test", "con02_final_test", 55441),
         ("reqforge_con03_api_test", "con03_test", 55442),
         ("reqforge_file_api_test", "file_test", 55444),
+        ("reqforge_con03_refresh_api_test", "con03_refresh_test", 55446),
+        ("reqforge_tests12_api_test", "tests12_test", 55447),
     ],
 )
 def test_import_disposable_requires_confirmation_and_its_own_port_without_connecting(
@@ -208,6 +211,9 @@ def test_import_disposable_requires_confirmation_and_its_own_port_without_connec
         55442,
         55443,
         55444,
+        55445,
+        55446,
+        55447,
     ):
         if other_port == port:
             continue

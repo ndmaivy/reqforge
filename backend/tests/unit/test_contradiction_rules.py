@@ -103,3 +103,24 @@ def test_recognition_reports_unknown_instead_of_inventing_objects():
     assert recognize_intent("Cho phép tính năng mới") is None
     assert recognize_intent("Bật") is None
     assert recognize_intent("Cho phép đăng nhập Google và xóa hồ sơ") is None
+
+
+@pytest.mark.parametrize("stride", [1, 2, 3, 5, 50])
+def test_pending_resolved_ranking_is_global_deterministic_and_matches_small_oracle(stride):
+    from app.modules.feedback.contradictions import ranked_pairs
+
+    items = [feedback(i, "Bật thông báo" if i % 2 else "Tắt thông báo") for i in range(1, 11)]
+    all_rows, total, _ = detect_pairs(items, 1, 100)
+
+    def key(pair):
+        return pair.feedback_a.id.int, pair.feedback_b.id.int
+
+    resolved = {key(pair) for pair in all_rows[::stride]}
+    expected = sorted(all_rows, key=lambda pair: (key(pair) in resolved, key(pair)))
+    pages = []
+    for page in range(1, 10):
+        data, count, recognized, pending = ranked_pairs(list(reversed(items)), page, 3, resolved)
+        assert count == total and recognized == 10 and pending == total - len(resolved)
+        pages.extend(data)
+    assert pages == expected
+    assert ranked_pairs(items, 10**100, 20, resolved)[0] == []

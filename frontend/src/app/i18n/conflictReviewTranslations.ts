@@ -9,6 +9,9 @@ export const conflictReviewEN = {
   error: "Unable to load or save this review.", forbidden: "You do not have permission to make this decision.",
   unavailable: "Feedback or project is unavailable.", conflict: "Data or review state changed. The latest state was requested; review it before submitting again.",
   invalid: "Check the decision and enter a reason for exclusion.", stale: "This pair is no longer eligible for review.",
+  dependency: "Feedback cannot be excluded because its state or usage history does not satisfy Option A.",
+  blockedFeedback: "Feedback that cannot be excluded", clarificationHint: "Choose Needs clarification to record follow-up without excluding feedback.",
+  excludedPairHint: "This pair contains excluded feedback. KEEP is unavailable; clarification does not restore it.",
   reasons: {
     active_analysis: "AI work is active in this project. Try again after it finishes.",
     unverifiable_history: "Historical AI input is incomplete; unused feedback cannot be proven.",
@@ -29,6 +32,9 @@ export const conflictReviewVI: typeof conflictReviewEN = {
   error: "Không thể tải hoặc lưu quyết định.", forbidden: "Bạn không có quyền thực hiện quyết định này.",
   unavailable: "Feedback hoặc Project không tồn tại hay không thể truy cập.", conflict: "Dữ liệu hoặc quyết định đã thay đổi. Đã yêu cầu tải trạng thái mới; hãy xem lại trước khi gửi tiếp.",
   invalid: "Kiểm tra lựa chọn và nhập lý do khi loại phản hồi.", stale: "Cặp phản hồi không còn đủ điều kiện để xem xét.",
+  dependency: "Không thể loại Feedback vì trạng thái hoặc lịch sử sử dụng không đáp ứng phương án A.",
+  blockedFeedback: "Feedback không thể bị loại", clarificationHint: "Chọn Cần làm rõ để ghi nhận việc cần theo dõi mà không loại Feedback.",
+  excludedPairHint: "Cặp có Feedback đã bị loại. Không thể KEEP; Cần làm rõ không khôi phục exclusion.",
   reasons: {
     active_analysis: "Project đang có công việc AI. Hãy thử lại sau khi hoàn tất.",
     unverifiable_history: "Lịch sử AI thiếu input; không chứng minh được phản hồi chưa từng sử dụng.",

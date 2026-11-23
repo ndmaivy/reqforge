@@ -328,3 +328,18 @@ def test_review_preserves_import_origin_and_prevents_history_destruction_by_undo
     assert history == [original]
     other = create_project(client)["id"]
     assert client.get(root(other) + f"/{state['case_id']}").status_code == 404
+
+
+def test_dependency_conflict_identifies_the_actual_feedback_without_changing_policy(client):
+    project, rows = setup_pair(client)
+    with client.app.state.session_factory() as session:
+        session.get(Feedback, UUID(rows[1]["id"])).status = FeedbackStatus.ANALYZED
+        session.commit()
+    response = apply(client, project, rows)
+    assert response.status_code == 409
+    detail = response.json()["error"]["details"]
+    assert detail["reason"] == "not_new"
+    assert detail["feedback_id"] == rows[1]["id"]
+    assert detail["feedback_status"] == "ANALYZED"
+    assert detail["current"]["feedback"][1]["id"] == rows[1]["id"]
+    assert apply(client, project, rows, "NEEDS_CLARIFICATION", note=None).status_code == 200

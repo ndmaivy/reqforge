@@ -1,3 +1,5 @@
+import { feedbackAction, feedbackDanger, feedbackDestructive } from "./feedbackActions";
+import { FeedbackConfirmation } from "./FeedbackConfirmation";
 import { ingestionWindow } from "../../utils/feedbackFilters";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../services/api";
@@ -97,23 +99,23 @@ export function FeedbackImportHistory({ projectId, canEdit, focusBatchId, onClos
       } catch { setMessage(t.unknownResult); }
     } finally { submitting.current = false; setBusy(false); }
   };
-  const button = "rounded-md border px-3 py-2 text-sm disabled:opacity-40";
+  const button = feedbackAction;
   return (
     <FeedbackSection title={t.history}>
-      <div className="p-5 space-y-4" data-import-history>
-        <p className="text-sm text-slate-600">{t.help}</p>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-import-history-filters>
-          <label className="text-xs">{tr.feedbackFilters.from}<input type="date" aria-label={tr.feedbackFilters.from} value={from} disabled={busy} onChange={(event) => changeFilters(() => setFrom(event.target.value))} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
-          <label className="text-xs">{tr.feedbackFilters.to}<input type="date" aria-label={tr.feedbackFilters.to} value={to} disabled={busy} onChange={(event) => changeFilters(() => setTo(event.target.value))} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
-          <label className="text-xs">{tr.feedbackFilters.filename}<input aria-label={tr.feedbackFilters.filename} value={filename} maxLength={255} disabled={busy} onChange={(event) => changeFilters(() => setFilename(event.target.value))} className="mt-1 block w-full rounded border p-2 text-sm" /></label>
-          <label className="text-xs">{tr.feedback.status}<select aria-label={tr.feedbackFilters.allStatuses} value={batchStatus} disabled={busy} onChange={(event) => changeFilters(() => setBatchStatus(event.target.value))} className="mt-1 block w-full rounded border p-2 text-sm"><option value="">{tr.feedbackFilters.allStatuses}</option><option value="ACTIVE">{t.imported}</option><option value="UNDONE">{t.undone}</option></select></label>
-          <p className="text-xs text-slate-500 sm:col-span-2 xl:col-span-4">{tr.feedbackFilters.historyHelp} {tr.feedbackFilters.timezone}: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
-          <button disabled={busy} onClick={() => changeFilters(() => { setFrom(""); setTo(""); setFilename(""); setBatchStatus(""); })} className="text-left text-sm text-blue-800 underline">{tr.feedbackFilters.clear}</button>
-        </div>
+      <div className="min-w-0 space-y-4" data-import-history>
+        <p className="text-sm text-slate-600">{tr.feedbackWorkspace.historyIntro}</p><details className="text-xs text-slate-500"><summary>{tr.feedbackWorkspace.importPolicy}</summary><p className="mt-2">{t.help}</p></details>
+        {!selectedBatchId && <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-import-history-filters>
+          <label className="min-w-0 text-xs">{tr.feedbackFilters.from}<input type="date" aria-label={tr.feedbackFilters.from} value={from} disabled={busy} onChange={(event) => changeFilters(() => setFrom(event.target.value))} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm" /></label>
+          <label className="min-w-0 text-xs">{tr.feedbackFilters.to}<input type="date" aria-label={tr.feedbackFilters.to} value={to} disabled={busy} onChange={(event) => changeFilters(() => setTo(event.target.value))} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm" /></label>
+          <label className="min-w-0 text-xs">{tr.feedbackFilters.filename}<input aria-label={tr.feedbackFilters.filename} value={filename} maxLength={255} disabled={busy} onChange={(event) => changeFilters(() => setFilename(event.target.value))} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm" /></label>
+          <label className="min-w-0 text-xs">{tr.feedback.status}<select aria-label={tr.feedbackFilters.allStatuses} value={batchStatus} disabled={busy} onChange={(event) => changeFilters(() => setBatchStatus(event.target.value))} className="mt-1 block min-w-0 w-full rounded-lg border p-2 text-sm"><option value="">{tr.feedbackFilters.allStatuses}</option><option value="ACTIVE">{t.imported}</option><option value="UNDONE">{t.undone}</option></select></label>
+          <p className="text-xs text-slate-500 sm:col-span-2 xl:col-span-4"><span title={tr.feedbackFilters.historyHelp}>{tr.feedbackWorkspace.historyFilterHelp}</span> {tr.feedbackFilters.timezone}: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+          <button disabled={busy} onClick={() => changeFilters(() => { setFrom(""); setTo(""); setFilename(""); setBatchStatus(""); })} className={feedbackAction}>{tr.feedbackFilters.clear}</button>
+        </div>}
         {!canEdit && <p className="text-sm text-slate-500">{t.readOnly}</p>}
         {message && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
         {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        <button className={button} disabled={loading || busy} onClick={() => { void load(page); setDetailRefresh((value) => value + 1); }}>{t.retry}</button>
+        {!selectedBatchId && <div className="flex justify-end"><button className={button} disabled={loading || busy} onClick={() => { void load(page); setDetailRefresh((value) => value + 1); }}>{t.retry}</button></div>}
         {selectedBatchId ? <FeedbackImportBatchDetail key={`${projectId}:${selectedBatchId}`} projectId={projectId} batchId={selectedBatchId}
           refreshKey={detailRefresh} canUndo={canEdit && !mustReload && !busy} busy={busy}
           onBack={() => selectBatch(null)} onUndo={setConfirmation} /> : <>
@@ -129,7 +131,7 @@ export function FeedbackImportHistory({ projectId, canEdit, focusBatchId, onClos
             {batch.undone_at && <p className="text-xs text-slate-500 break-all mt-1">{t.undoer}: {batch.undone_by_id} · {new Date(batch.undone_at).toLocaleString(lang === "VI" ? "vi-VN" : "en-US")}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <button className={button} disabled={busy || loading} onClick={() => selectBatch(batch.id)}>{t.viewDetail}</button>
-              {canEdit && batch.status === "ACTIVE" && <button className={`${button} text-red-700`} disabled={busy || mustReload || loading} onClick={() => setConfirmation(batch)}>{t.undo}</button>}
+              {canEdit && batch.status === "ACTIVE" && <button className={feedbackDanger} disabled={busy || mustReload || loading} onClick={() => setConfirmation(batch)}>{t.undo}</button>}
             </div>
           </article>
         ))}
@@ -139,15 +141,15 @@ export function FeedbackImportHistory({ projectId, canEdit, focusBatchId, onClos
           <button className={button} disabled={page * 20 >= total || loading || busy} onClick={() => setPage(page + 1)}>{tr.common.next}</button>
         </nav>
         </>}
-        {confirmation && <div role="alertdialog" aria-modal="true" aria-labelledby="import-undo-title" data-import-undo-confirmation className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"><div className="max-w-lg w-full max-h-[85vh] overflow-y-auto rounded-lg border border-red-200 bg-white p-5 space-y-3">
+        {confirmation && <FeedbackConfirmation label={t.confirmTitle} onCancel={() => { if (!busy) setConfirmation(null); }}><div data-import-undo-confirmation className="space-y-3">
           <h3 id="import-undo-title" className="font-semibold">{t.confirmTitle}</h3>
           <p className="text-sm break-words">{t.confirm(confirmation.filename, confirmation.imported_count)}</p>
           <p className="text-sm">{t.confirmHelp}</p>
           <div className="flex justify-end gap-2">
-            <button className={button} disabled={busy} onClick={() => setConfirmation(null)}>{tr.common.cancel}</button>
-            <button className={`${button} bg-red-700 text-white`} disabled={busy || mustReload} onClick={() => void undo()}>{busy ? tr.common.loading : t.undo}</button>
+            <button data-confirm-cancel className={button} disabled={busy} onClick={() => setConfirmation(null)}>{tr.common.cancel}</button>
+            <button className={feedbackDestructive} disabled={busy || mustReload} onClick={() => void undo()}>{busy ? tr.common.loading : t.undo}</button>
           </div>
-        </div></div>}
+        </div></FeedbackConfirmation>}
       </div>
     </FeedbackSection>
   );

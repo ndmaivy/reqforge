@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from app.core.exceptions import ImportFileError
 
-EXTRACTION_VERSION = "feedback_document_v1"
+EXTRACTION_VERSION = "feedback_document_v2"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 LIST = re.compile(r"^\s*(?:\d{1,5}[.)]|[•●○▪‣*\-])\s+(.+)$")
 
@@ -279,8 +279,10 @@ def extract_tabular(content, suffix, limits):
         workbook.close()
 
 
-def extract_direct(content, filename, limits=None):
+def extract_direct(content, filename, limits=None, *, version=EXTRACTION_VERSION):
     limits = limits or ImportLimits()
+    if version not in {"feedback_document_v1", EXTRACTION_VERSION}:
+        fail("INVALID_FILE", "Unsupported extraction version")
     if not content or len(content) > limits.max_bytes:
         fail("FILE_SIZE", "Import is empty or exceeds the size limit")
     suffix = PurePosixPath(filename).suffix.lower()
@@ -290,7 +292,7 @@ def extract_direct(content, filename, limits=None):
         elif suffix == ".docx":
             rows, warnings = extract_docx(content, limits)
         elif suffix == ".pdf":
-            rows, warnings = extract_pdf(content, limits)
+            rows, warnings = extract_pdf(content, limits, legacy=version == "feedback_document_v1")
         else:
             fail("UNSUPPORTED_FORMAT", "Only CSV, XLSX, DOCX and PDF are supported")
         if not rows:
@@ -306,7 +308,7 @@ def extract_direct(content, filename, limits=None):
         return {
             "rows": rows,
             "warnings": list(dict.fromkeys(warnings)),
-            "version": EXTRACTION_VERSION,
+            "version": version,
         }
     except ImportFileError:
         raise
@@ -314,7 +316,7 @@ def extract_direct(content, filename, limits=None):
         raise ImportFileError("The document could not be read", {"reason": "INVALID_FILE"}) from exc
 
 
-def pdf_blocks(text, page_number):
+def pdf_blocks(text, page_number, *, legacy=False):
     lines = text.splitlines()
     nonempty = [line for line in lines if line.strip()]
     warnings = []
@@ -328,12 +330,15 @@ def pdf_blocks(text, page_number):
             and len(keys) > 1
             and all(len(row) == len(keys) for row in matrix)
         ):
-            return table_candidates(
-                matrix, {"format": "PDF", "page": page_number, "table": 1}
-            ), warnings + ["PDF_TABLE_REVIEW"]
+            return table_candidates(matrix, {"format": "PDF", "page": page_number, "table": 1}), (
+                (warnings if legacy else []) + ["PDF_TABLE_REVIEW"]
+            )
     rows, pending, first, last = [], [], 0, 0
+    numbered = False
+    unstructured = False
 
     def flush():
+        nonlocal unstructured
         if pending:
             rows.append(
                 candidate(
@@ -344,9 +349,12 @@ def pdf_blocks(text, page_number):
                         "line_start": first,
                         "line_end": last,
                     },
-                    ["PDF_BOUNDARIES_REVIEW"],
+                    ["PDF_BOUNDARIES_REVIEW"] if legacy else [],
                 )
             )
+            if not numbered and not legacy:
+                rows[-1]["selected"] = False
+                unstructured = True
             pending.clear()
 
     for number, line in enumerate(lines, 1):
@@ -356,10 +364,12 @@ def pdf_blocks(text, page_number):
         elif match:
             flush()
             pending.append(match.group(1))
+            numbered = True
             first = last = number
         else:
             if not pending:
                 first = number
+                numbered = False
             pending.append(line.strip())
             last = number
     flush()
@@ -371,10 +381,18 @@ def pdf_blocks(text, page_number):
     ):
         rows[0]["warnings"].append("POSSIBLE_HEADING")
         rows[0]["selected"] = False
+    if unstructured:
+        warnings.append("PDF_PARAGRAPHS_REVIEW")
+    if "PDF_COLUMNS_REVIEW" in warnings and not legacy:
+        # Layout text alone cannot establish reliable column reading order. Retain text,
+        # require explicit selection, and never claim to reconstruct multi-column semantics.
+        warnings.append(f"PDF_COLUMNS_PAGE_{page_number}")
+        for row in rows:
+            row["selected"] = False
     return rows, warnings
 
 
-def extract_pdf(content, limits):
+def extract_pdf(content, limits, *, legacy=False):
     from pypdf import PdfReader, apply_configuration
 
     if not content.startswith(b"%PDF-"):
@@ -405,7 +423,12 @@ def extract_pdf(content, limits):
             fail("ACTIVE_CONTENT", "Active PDF content and attachments are unsupported")
         if len(reader.pages) > limits.max_pages:
             fail("PAGE_LIMIT", "PDF exceeds the page limit")
-        rows, warnings, scanned, decoded = [], ["PDF_READING_ORDER_REVIEW"], False, 0
+        rows, warnings, scanned, decoded = (
+            [],
+            ["PDF_READING_ORDER_REVIEW"] + ([] if legacy else ["PDF_BOUNDARIES_REVIEW"]),
+            False,
+            0,
+        )
         for number, page in enumerate(reader.pages, 1):
             stream = page.get_contents()
             if stream is not None:
@@ -430,7 +453,7 @@ def extract_pdf(content, limits):
                     ("PDF_OCR_PAGE_" if image_only else "PDF_EMPTY_PAGE_") + str(number)
                 )
                 continue
-            page_rows, page_warnings = pdf_blocks(text, number)
+            page_rows, page_warnings = pdf_blocks(text, number, legacy=legacy)
             rows.extend(page_rows)
             warnings.extend(page_warnings)
             if (
@@ -462,9 +485,16 @@ def _worker(sender, content, filename, options):
             # Darwin may reject RLIMIT_DATA; the parent enforces RSS via /bin/ps.
 
         resource.setrlimit(resource.RLIMIT_CPU, (15, 15))
+        # Existing running Manual servers may still spawn this updated module. Missing
+        # version means the old v1 parent: preserve its parser behavior and provenance.
+        version = options.pop("extraction_version", "feedback_document_v1")
         sender.send_bytes(
             json.dumps(
-                {"result": extract_direct(content, filename, ImportLimits(**options))}
+                {
+                    "result": extract_direct(
+                        content, filename, ImportLimits(**options), version=version
+                    )
+                }
             ).encode()
         )
     except ImportFileError as exc:
@@ -496,7 +526,14 @@ def _extract_isolated_impl(content, filename, limits):
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
-        target=_worker, args=(sender, content, filename, asdict(limits)), daemon=True
+        target=_worker,
+        args=(
+            sender,
+            content,
+            filename,
+            {**asdict(limits), "extraction_version": EXTRACTION_VERSION},
+        ),
+        daemon=True,
     )
     process.start()
     sender.close()

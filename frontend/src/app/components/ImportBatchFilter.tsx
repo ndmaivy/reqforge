@@ -35,7 +35,7 @@ export function ImportBatchFilter({ projectId, value, onChange, refreshKey = 0 }
   const options = chosen && chosen.project_id === projectId && chosen.id === value && !rows.some((row) => row.id === value) ? [chosen, ...rows] : rows;
   return <div className="space-y-1 min-w-0">
     <label className="block text-xs text-slate-600">{tr.feedbackFilters.batch}
-      <select aria-label={tr.feedbackFilters.batch} className="mt-1 block w-full rounded-md border bg-white p-2 text-sm" value={value} onChange={(event) => onChange(event.target.value)}>
+      <select aria-label={tr.feedbackFilters.batch} title={options.find((row) => row.id === value)?.filename} className="mt-1 block min-w-0 w-full max-w-full truncate rounded-lg border bg-white p-2 text-sm" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">{tr.feedbackFilters.allBatches}</option>
         {value && !options.some((row) => row.id === value) && <option value={value}>{value}</option>}
         {options.map((row) => <option key={row.id} value={row.id}>{row.filename} · {new Date(row.created_at).toLocaleString(lang === "VI" ? "vi-VN" : "en-US")} · {row.id.slice(-8)}{row.status === "UNDONE" ? ` · ${tr.imports.undone}` : ""}</option>)}

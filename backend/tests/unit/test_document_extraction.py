@@ -186,3 +186,77 @@ def test_pdf_unicode_text_uses_its_actual_to_unicode_map():
     text = "Tôi muốn đăng nhập bằng tài khoản Google."
     rows = extract_direct(unicode_pdf(text), "vietnamese.pdf")["rows"]
     assert rows[0]["fields"]["content"] == text
+
+
+def test_ambiguous_pdf_columns_and_narrative_are_never_selected_implicitly():
+    from app.modules.feedback.file_extraction import pdf_blocks
+
+    rows, warnings = pdf_blocks(
+        "Document title\n\n1. Left request.     2. Right request.\nMore left.     More right.", 3
+    )
+    assert len(rows) == 2 and not any(row["selected"] for row in rows)
+    assert "PDF_COLUMNS_PAGE_3" in warnings
+    assert all("PDF_BOUNDARIES_REVIEW" not in row["warnings"] for row in rows)
+    assert "Right request" in rows[1]["fields"]["content"]  # Retain text, do not fabricate order.
+    plain, hints = pdf_blocks("Narrative text that may not be a feedback.", 1)
+    assert not plain[0]["selected"] and "PDF_PARAGRAPHS_REVIEW" in hints
+
+
+def test_actual_manual_pdf_samples_keep_numbered_feedback_but_require_column_review():
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[3] / "docs/manual_e2e/imp_con_file"
+    structured = extract_direct((folder / "23_text_multi_page_vi.pdf").read_bytes(), "sample.pdf")
+    assert len(structured["rows"]) == 4 and all(row["selected"] for row in structured["rows"])
+    assert [row["location"]["page"] for row in structured["rows"]] == [1, 1, 2, 2]
+    assert "Nội dung xuống dòng" in structured["rows"][1]["fields"]["content"]
+    assert structured["warnings"].count("PDF_BOUNDARIES_REVIEW") == 1
+    columns = extract_direct((folder / "24_ambiguous_columns_vi.pdf").read_bytes(), "columns.pdf")
+    assert len(columns["rows"]) == 2 and not any(row["selected"] for row in columns["rows"])
+    assert "PDF_COLUMNS_PAGE_1" in columns["warnings"]
+
+
+def test_legacy_parent_parser_version_remains_reproducible_until_authorized_restart():
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[3] / "docs/manual_e2e/imp_con_file"
+    content = (folder / "24_ambiguous_columns_vi.pdf").read_bytes()
+    legacy = extract_direct(content, "columns.pdf", version="feedback_document_v1")
+    current = extract_direct(content, "columns.pdf")
+    assert legacy["version"] == "feedback_document_v1"
+    assert len(legacy["rows"]) == 2 and sum(row["selected"] for row in legacy["rows"]) == 1
+    assert legacy["warnings"] == ["PDF_READING_ORDER_REVIEW", "PDF_COLUMNS_REVIEW"]
+    assert all("PDF_BOUNDARIES_REVIEW" in row["warnings"] for row in legacy["rows"])
+    assert current["version"] == "feedback_document_v2"
+    assert not any(row["selected"] for row in current["rows"])
+
+
+def test_spawned_parser_honors_missing_legacy_parent_marker_and_new_parent_marker():
+    import json
+    import multiprocessing
+    from dataclasses import asdict
+
+    from app.modules.feedback.file_extraction import _worker
+    from tests.fixtures.document_builders import pdf
+
+    content = pdf(["1. Left request.     2. Right request."])
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(
+        target=_worker, args=(sender, content, "old.pdf", asdict(ImportLimits()))
+    )
+    process.start()
+    sender.close()
+    try:
+        assert receiver.poll(10)
+        result = json.loads(receiver.recv_bytes(8 * 1024 * 1024))["result"]
+        assert result["version"] == "feedback_document_v1" and result["rows"][0]["selected"]
+    finally:
+        receiver.close()
+        process.join(2)
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
+        process.close()
+    result = extract_isolated(content, "new.pdf", ImportLimits())
+    assert result["version"] == "feedback_document_v2" and not result["rows"][0]["selected"]

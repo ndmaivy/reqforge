@@ -1,7 +1,7 @@
 """CON-01: bounded, read-only Feedback-to-Feedback warnings, NOT Need matching vetoes."""
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import islice
@@ -56,6 +56,8 @@ class ContradictionResponse(ListResponse[ContradictionPair]):
     scope: Literal["NON_ARCHIVED_PROJECT_FEEDBACK"] = "NON_ARCHIVED_PROJECT_FEEDBACK"
     scanned_feedback_count: int
     recognized_feedback_count: int
+    pending_pair_count: int = 0
+    ordering: Literal["PENDING_THEN_RESOLVED_UUID"] = "PENDING_THEN_RESOLVED_UUID"
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,10 @@ def recognize_intent(content: str, context: str | None = None, segment: str | No
 
 
 def detect_pairs(items: list[Feedback], page: int, page_size: int):
+    return ranked_pairs(items, page, page_size, set())[:3]
+
+
+def ranked_pairs(items: list[Feedback], page: int, page_size: int, resolved_pairs: set):
     """Group equivalent recognized scopes; paginate pairs without materializing N² rows.
 
     No candidate limit/score/LLM. UUID ascending determines both pair identity and order.
@@ -169,41 +175,80 @@ def detect_pairs(items: list[Feedback], page: int, page_size: int):
         for polarity, entries in group.items()
     }
 
-    def pairs(offset: int, remaining: int):
+    by_id = {entry[0]: (entry, signature) for entry, signature in recognized}
+    resolved = []
+    for a, b in sorted(resolved_pairs):
+        if a in by_id and b in by_id:
+            ea, sa = by_id[a]
+            eb, sb = by_id[b]
+            if sa == sb and ea[2].polarity != eb[2].polarity:
+                resolved.append((a, b))
+    blocked = defaultdict(list)
+    for a, b in resolved:
+        blocked[a].append(b)
+
+    def build(item, evidence, other, other_evidence):
+        return ContradictionPair(
+            feedback_a=ContradictionFeedback(
+                id=item.id,
+                content=item.content,
+                status=item.status,
+                excluded=item.exclusion is not None,
+            ),
+            feedback_b=ContradictionFeedback(
+                id=other.id,
+                content=other.content,
+                status=other.status,
+                excluded=other.exclusion is not None,
+            ),
+            reason_code="ENABLE_DISABLE"
+            if evidence.action_family == "toggle"
+            else "OPPOSITE_REQUEST",
+            evidence_a=evidence,
+            evidence_b=other_evidence,
+        )
+
+    def pending(offset, remaining):
         for (identifier, item, evidence), signature in recognized:
             opposite = "OPPOSED" if evidence.polarity == "REQUESTED" else "REQUESTED"
             entries = groups[signature][opposite]
-            start = bisect_right(keys[signature, opposite], identifier)
-            count = len(entries) - start
+            identifiers = keys[signature, opposite]
+            start = bisect_right(identifiers, identifier)
+            blocked_indexes = [bisect_left(identifiers, other) for other in blocked[identifier]]
+            count = len(entries) - start - len(blocked_indexes)
             if offset >= count:
                 offset -= count
                 continue
             start += offset
             offset = 0
-            for _, other, other_evidence in islice(entries, start, start + remaining):
-                yield ContradictionPair(
-                    feedback_a=ContradictionFeedback(
-                        id=item.id, content=item.content, status=item.status,
-                        excluded=item.exclusion is not None,
-                    ),
-                    feedback_b=ContradictionFeedback(
-                        id=other.id,
-                        content=other.content,
-                        status=other.status,
-                        excluded=other.exclusion is not None,
-                    ),
-                    reason_code="ENABLE_DISABLE"
-                    if evidence.action_family == "toggle"
-                    else "OPPOSITE_REQUEST",
-                    evidence_a=evidence,
-                    evidence_b=other_evidence,
-                )
+            # Translate the pending rank into a physical index without scanning N² pairs.
+            for index in blocked_indexes:
+                if index <= start:
+                    start += 1
+            excluded_indexes = set(blocked_indexes)
+            for index in range(start, len(entries)):
+                if index in excluded_indexes:
+                    continue
+                _, other, other_evidence = entries[index]
+                yield build(item, evidence, other, other_evidence)
                 remaining -= 1
                 if not remaining:
                     return
 
-    start = (page - 1) * page_size
-    return list(pairs(start, page_size)), total, len(recognized)
+    pending_count = total - len(resolved)
+    offset = (page - 1) * page_size
+    if offset >= total:
+        return [], total, len(recognized), pending_count
+    output = (
+        list(pending(offset, min(page_size, pending_count - offset)))
+        if offset < pending_count
+        else []
+    )
+    start = max(0, offset - pending_count)
+    for a, b in islice(resolved, start, start + page_size - len(output)):
+        (ea, _), (eb, _) = by_id[a], by_id[b]
+        output.append(build(ea[1], ea[2], eb[1], eb[2]))
+    return output, total, len(recognized), pending_count
 
 
 class ContradictionService:
@@ -220,12 +265,25 @@ class ContradictionService:
                 )
             )
         )
-        pairs, total, recognized = detect_pairs(items, page, page_size)
+        from app.db.models import FeedbackConflictCase
+
+        cases = list(
+            self.session.scalars(
+                select(FeedbackConflictCase).where(FeedbackConflictCase.project_id == project_id)
+            )
+        )
+        resolved = {
+            (case.feedback_a_id.int, case.feedback_b_id.int)
+            for case in cases
+            if case.status == "RESOLVED"
+        }
+        pairs, total, recognized, pending_count = ranked_pairs(items, page, page_size, resolved)
+        by_pair = {(case.feedback_a_id, case.feedback_b_id): case for case in cases}
         from app.modules.feedback.conflict_reviews import ConflictReviewService
 
         reviews = ConflictReviewService(self.session)
         for pair in pairs:
-            case = reviews._case(project_id, pair.feedback_a.id, pair.feedback_b.id)
+            case = by_pair.get((pair.feedback_a.id, pair.feedback_b.id))
             if case is not None:
                 pair.review = reviews._metadata(case)
         return ContradictionResponse(
@@ -233,4 +291,5 @@ class ContradictionService:
             meta={"page": page, "page_size": page_size, "total": total},
             scanned_feedback_count=len(items),
             recognized_feedback_count=recognized,
+            pending_pair_count=pending_count,
         )

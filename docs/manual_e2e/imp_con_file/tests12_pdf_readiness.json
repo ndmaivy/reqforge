@@ -1,0 +1,77 @@
+[
+  {
+    "filename": "23_text_multi_page_vi.pdf",
+    "extraction_version": "feedback_document_v2",
+    "candidates": 4,
+    "selected_by_default": 4,
+    "warnings": [
+      "PDF_READING_ORDER_REVIEW",
+      "PDF_BOUNDARIES_REVIEW"
+    ],
+    "locations": [
+      {
+        "format": "PDF",
+        "page": 1,
+        "line_start": 1,
+        "line_end": 1
+      },
+      {
+        "format": "PDF",
+        "page": 1,
+        "line_start": 2,
+        "line_end": 3
+      },
+      {
+        "format": "PDF",
+        "page": 2,
+        "line_start": 1,
+        "line_end": 1
+      },
+      {
+        "format": "PDF",
+        "page": 2,
+        "line_start": 2,
+        "line_end": 2
+      }
+    ],
+    "candidate_warning_codes": [
+      [],
+      [],
+      [],
+      []
+    ]
+  },
+  {
+    "filename": "24_ambiguous_columns_vi.pdf",
+    "extraction_version": "feedback_document_v2",
+    "candidates": 2,
+    "selected_by_default": 0,
+    "warnings": [
+      "PDF_READING_ORDER_REVIEW",
+      "PDF_BOUNDARIES_REVIEW",
+      "PDF_COLUMNS_REVIEW",
+      "PDF_PARAGRAPHS_REVIEW",
+      "PDF_COLUMNS_PAGE_1"
+    ],
+    "locations": [
+      {
+        "format": "PDF",
+        "page": 1,
+        "line_start": 1,
+        "line_end": 1
+      },
+      {
+        "format": "PDF",
+        "page": 1,
+        "line_start": 2,
+        "line_end": 3
+      }
+    ],
+    "candidate_warning_codes": [
+      [
+        "POSSIBLE_HEADING"
+      ],
+      []
+    ]
+  }
+]

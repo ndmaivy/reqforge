@@ -252,10 +252,18 @@ class ConflictReviewService:
                 )
             excluded = kept = None
             if payload.resolution != "NEEDS_CLARIFICATION":
-                if any(item.exclusion is not None for item in items):
+                already_excluded = next(
+                    (item for item in items if item.exclusion is not None), None
+                )
+                if already_excluded is not None:
                     raise ConflictReviewError(
                         "Feedback is already excluded",
-                        {"reason": "already_excluded", "current": current},
+                        {
+                            "reason": "already_excluded",
+                            "feedback_id": str(already_excluded.id),
+                            "feedback_status": already_excluded.status.value,
+                            "current": current,
+                        },
                     )
                 excluded, kept = (
                     (items[1], items[0])
@@ -265,7 +273,12 @@ class ConflictReviewService:
                 if excluded.status is not FeedbackStatus.NEW:
                     raise ConflictReviewError(
                         "Only unused NEW feedback can be excluded",
-                        {"reason": "not_new", "current": current},
+                        {
+                            "reason": "not_new",
+                            "feedback_id": str(excluded.id),
+                            "feedback_status": excluded.status.value,
+                            "current": current,
+                        },
                     )
                 try:
                     # Review-only snapshots do not constitute AI/evidence consumption.
@@ -280,6 +293,8 @@ class ConflictReviewService:
                         "Cannot prove feedback is unused",
                         {
                             "reason": exc.details["reason"],
+                            "feedback_id": str(excluded.id),
+                            "feedback_status": excluded.status.value,
                             "current": current,
                         },
                     ) from exc

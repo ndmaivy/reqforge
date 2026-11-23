@@ -1,3 +1,4 @@
+import { feedbackAction, feedbackDanger } from "./feedbackActions";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../services/api";
 import { getFeedbackImportBatch, listFeedbackImportBatchMembers } from "../../services/feedback";
@@ -42,13 +43,14 @@ export function FeedbackImportBatchDetail({ projectId, batchId, refreshKey, canU
   };
   useEffect(() => { void load(); return () => { generation.current++; }; }, [projectId, batchId, page, refreshKey]);
   const date = (value: string) => new Date(value).toLocaleString(lang === "VI" ? "vi-VN" : "en-US");
-  const button = "rounded-md border px-3 py-2 text-sm disabled:opacity-40";
+  const button = feedbackAction;
   const statusLabels = { NEW: tr.status.New, ANALYZED: tr.status.Analyzed, ARCHIVED: tr.status.Archived };
   return (
     <section data-import-detail={batchId} className="space-y-4" aria-label={t.detailTitle}>
       <div className="flex flex-wrap gap-2">
         <button className={button} disabled={busy} onClick={onBack}>{t.back}</button>
         <button className={button} disabled={loading || busy} onClick={() => void load()}>{t.retryDetail}</button>
+        {canUndo && batch?.status === "ACTIVE" && <button className={`${feedbackDanger} sm:ml-auto`} disabled={busy || loading} onClick={() => onUndo(batch)}>{t.undo}</button>}
       </div>
       {loading ? <p role="status">{tr.common.loading}</p> : error ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p> : batch && <>
         <h3 className="text-lg font-semibold break-all">{batch.filename}</h3>
@@ -59,7 +61,6 @@ export function FeedbackImportBatchDetail({ projectId, batchId, refreshKey, canU
           <div><dt className="text-slate-500">{tr.feedback.total}</dt><dd>{t.count(batch.imported_count)}</dd></div>
           {batch.undone_at && <div className="sm:col-span-2"><dt className="text-slate-500">{t.undoer}</dt><dd className="break-all">{batch.undone_by_id} · {date(batch.undone_at)}</dd></div>}
         </dl>
-        {canUndo && batch.status === "ACTIVE" && <button className={`${button} text-red-700`} disabled={busy} onClick={() => onUndo(batch)}>{t.undo}</button>}
         <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-600">{batch.status === "UNDONE" ? t.undoneContent : t.liveContent}</p>
         <h4 className="font-semibold">{t.members}</h4>
         {!members.length && <p>{t.noMembers}</p>}

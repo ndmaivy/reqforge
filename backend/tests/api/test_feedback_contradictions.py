@@ -210,3 +210,43 @@ def test_empty_project_has_no_claim_of_confirmed_consistency(client):
     body = client.get(endpoint(project)).json()
     assert body["data"] == [] and body["meta"]["total"] == 0
     assert body["recognized_feedback_count"] == body["scanned_feedback_count"] == 0
+
+
+def test_review_priority_and_pending_count_apply_before_server_pagination(client):
+    from tests.api.test_conflict_review import apply
+
+    project = create_project(client)["id"]
+    pairs = []
+    for index in range(3):
+        rows = [
+            client.post(
+                f"/api/v1/projects/{project}/feedback",
+                json={
+                    "content": text,
+                    "context": f"independent-{index}",
+                },
+            ).json()["data"]
+            for text in (
+                "Cho phép đăng nhập bằng Google.",
+                "Không cho phép đăng nhập bằng Google.",
+            )
+        ]
+        pairs.append(sorted(rows, key=lambda row: row["id"]))
+    assert apply(client, project, pairs[0]).status_code == 200
+    assert apply(client, project, pairs[1], "NEEDS_CLARIFICATION", note=None).status_code == 200
+    all_data = client.get(endpoint(project)).json()
+    assert all_data["pending_pair_count"] == 2 and all_data["meta"]["total"] == 3
+    assert all_data["ordering"] == "PENDING_THEN_RESOLVED_UUID"
+    assert all_data["data"][-1]["review"]["status"] == "RESOLVED"
+    assert {
+        pair.get("review", {}).get("status") if pair.get("review") else "UNREVIEWED"
+        for pair in all_data["data"][:2]
+    } == {"UNREVIEWED", "CLARIFICATION_REQUIRED"}
+    paged = [
+        client.get(endpoint(project), params={"page": n, "page_size": 1}).json()["data"][0]
+        for n in range(1, 4)
+    ]
+    assert paged == all_data["data"]
+    assert client.get(endpoint(project)).json() == all_data
+    other = create_project(client)["id"]
+    assert client.get(endpoint(other)).json()["pending_pair_count"] == 0

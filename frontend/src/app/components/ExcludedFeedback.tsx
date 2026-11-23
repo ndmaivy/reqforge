@@ -1,3 +1,4 @@
+import { feedbackAction } from "./feedbackActions";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError, type ListResponse } from "../../services/api";
@@ -11,8 +12,9 @@ import { FeedbackSection } from "./FeedbackSection";
 import { FeedbackOrigin } from "./FeedbackOrigin";
 import { ConflictReviewPanel } from "./ConflictReviewPanel";
 
-const style = "rounded border px-3 py-2 text-sm disabled:opacity-40";
-export function ExcludedFeedback({ projectId, onClose, onOpenFeedback, onOpenBatch }: {
+const style = feedbackAction;
+export function ExcludedFeedback({ projectId, onClose, onOpenFeedback, onOpenBatch, active = true, refreshKey = 0 }: {
+  active?: boolean; refreshKey?: number;
   projectId: string; onClose: () => void; onOpenFeedback: (id: string) => void; onOpenBatch: (id: string) => void;
 }) {
   const { tr, lang } = useLanguage(), t = tr.exclusions;
@@ -37,26 +39,28 @@ export function ExcludedFeedback({ projectId, onClose, onOpenFeedback, onOpenBat
     if (reviewer && !/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(reviewer)) throw new Error();
     filters = { decided_from: window.recorded_from, decided_before: window.recorded_before, reviewer_id: reviewer || undefined };
   } catch { invalid = true; }
-  const scope = JSON.stringify([projectId, page, from, to, reviewer, id, refresh]);
+  const scope = JSON.stringify([projectId, page, from, to, reviewer, id, refresh, refreshKey, active]);
   const currentScope = useRef(scope), alive = useRef(true);
   currentScope.current = scope;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    let active = true;
+    let currentRequest = true;
+    // Retained tabs must not reuse an empty/stale response after a BA decision.
+    if (!active) { setResult(undefined); return; }
     setPair(undefined); setPairError(false); setPairBusy(false);
     if (!invalid) {
       const work = id ? getExcludedFeedback(projectId, id).then((detail) => ({ scope, detail }))
         : listExcludedFeedback(projectId, page, filters ?? {}).then((list) => ({ scope, list }));
       work.then((data) => {
-        if (!active) return;
+        if (!currentRequest) return;
         if ("list" in data && page > Math.max(1, Math.ceil(data.list.meta.total / 20))) {
           change({ ex_page: String(Math.max(1, Math.ceil(data.list.meta.total / 20))) }); return;
         }
         setResult(data);
-      }, (error) => { if (active) setResult({ scope, error: error instanceof ApiError ? error.status ?? 0 : 0 }); });
+      }, (error) => { if (currentRequest) setResult({ scope, error: error instanceof ApiError ? error.status ?? 0 : 0 }); });
     }
-    return () => { active = false; };
-  }, [scope]);
+    return () => { currentRequest = false; };
+  }, [scope, active]);
   const current = result?.scope === scope ? result : undefined;
   const errorText = (status?: number) => status === 409 ? t.inconsistent : status === 403 || status === 404 ? t.unavailable : t.error;
   const date = (value: string) => new Date(value).toLocaleString(lang === "VI" ? "vi-VN" : "en-US");

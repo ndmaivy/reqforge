@@ -214,3 +214,53 @@ def test_corrupt_snapshot_reports_conflict_without_repairing_history(client):
         assert session.scalar(select(FeedbackConflictReviewEvent)).snapshot == {"feedback": []}
         assert session.scalar(select(func.count()).select_from(FeedbackExclusion)) == 1
         assert session.get(Feedback, UUID(rows[1]["id"])).status == FeedbackStatus.NEW
+
+
+@pytest.mark.parametrize("choice,index", [("KEEP_A_EXCLUDE_B", 1), ("KEEP_B_EXCLUDE_A", 0)])
+def test_clarification_then_keep_lists_active_exclusion_not_previous_decision(
+    client, choice, index
+):
+    project, rows = setup_pair(client)
+    clarification = apply(client, project, rows, "NEEDS_CLARIFICATION", note=None)
+    assert clarification.status_code == 200
+    previous = deepcopy(clarification.json()["data"]["latest_event"])
+    kept = apply(client, project, rows, choice)
+    assert kept.status_code == 200
+    saved = deepcopy(kept.json()["data"]["latest_event"])
+    assert saved["sequence"] == 2 and previous["sequence"] == 1
+    result = client.get(path(project), params={"page": 1, "page_size": 1})
+    assert result.status_code == 200
+    assert result.json()["meta"]["total"] == 1
+    exclusion = result.json()["data"][0]
+    assert exclusion["feedback_id"] == rows[index]["id"]
+    assert exclusion["event_id"] == saved["id"]
+    history = client.get(root(project) + f"/{exclusion['case_id']}").json()["data"]
+    assert history == [saved, previous]
+    assert client.get(path(project, rows[index]["id"])).json()["data"] == exclusion
+
+
+def test_keep_then_clarification_cannot_restore_or_hide_existing_exclusion(client):
+    project, rows = setup_pair(client)
+    decision = apply(client, project, rows)
+    assert decision.status_code == 200
+    event = deepcopy(decision.json()["data"]["latest_event"])
+    before = client.get(path(project)).json()
+    # Same resolved case remains terminal; this must not create a restoration decision.
+    assert apply(client, project, rows, "NEEDS_CLARIFICATION", note=None).status_code == 409
+    assert client.get(path(project)).json() == before
+    # A later clarification on another pair containing that Feedback is permitted.
+    opposite = record(client, project, rows[0]["content"])
+    other_pair = sorted([rows[1], opposite], key=lambda row: row["id"])
+    clarification = apply(client, project, other_pair, "NEEDS_CLARIFICATION", note=None)
+    assert clarification.status_code == 200
+    assert clarification.json()["data"]["latest_event"]["excluded_feedback_id"] is None
+    assert client.get(path(project)).json() == before
+    excluded = before["data"][0]
+    assert excluded["event_id"] == event["id"]
+    assert excluded["review_note"] == event["review_note"]
+    assert client.get(path(project, rows[1]["id"])).json()["data"] == excluded
+    history = client.get(root(project) + f"/{excluded['case_id']}").json()["data"]
+    assert history == [event]
+    with client.app.state.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(FeedbackExclusion)) == 1
+        assert session.scalar(select(func.count()).select_from(FeedbackConflictReviewEvent)) == 2
