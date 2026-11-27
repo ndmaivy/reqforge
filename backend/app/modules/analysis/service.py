@@ -338,27 +338,67 @@ class AnalysisService:
         return self.repository.list(project_id, page, page_size, analysis_type, status)
 
     def list_findings(self, project_id: UUID, user_id: UUID) -> list[ConsistencyFinding]:
+        from app.modules.analysis.finding_history import attach_history
+
         self.projects.get(project_id, user_id)
-        return list(
-            self.session.scalars(
-                select(ConsistencyFinding)
-                .where(ConsistencyFinding.project_id == project_id)
-                .order_by(ConsistencyFinding.created_at.desc())
+        return attach_history(
+            list(
+                self.session.scalars(
+                    select(ConsistencyFinding)
+                    .where(ConsistencyFinding.project_id == project_id)
+                    .order_by(ConsistencyFinding.created_at.desc(), ConsistencyFinding.id.desc())
+                )
             )
         )
 
     def transition_finding(
-        self, project_id: UUID, finding_id: UUID, target: IssueStatus, user_id: UUID
+        self,
+        project_id: UUID,
+        finding_id: UUID,
+        target: IssueStatus,
+        user_id: UUID,
+        reason: str | None = None,
     ) -> ConsistencyFinding:
         self.projects.get(project_id, user_id, ProjectRole.EDITOR)
-        finding = self.session.get(ConsistencyFinding, finding_id)
+        finding = self.session.scalar(
+            select(ConsistencyFinding)
+            .where(ConsistencyFinding.id == finding_id, ConsistencyFinding.project_id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if finding is None or finding.project_id != project_id:
             raise ConsistencyFindingNotFound("Consistency finding not found")
         if finding.status is not IssueStatus.OPEN:
             raise InvalidStateTransition("Only open findings can be resolved or dismissed")
+        if target not in {IssueStatus.DISMISSED, IssueStatus.RESOLVED}:
+            raise InvalidStateTransition("Unsupported finding transition")
+        if target is IssueStatus.DISMISSED and not (reason or "").strip():
+            raise InvalidStateTransition("Dismiss reason is required")
+        if reason is not None and len(reason) > 2000:
+            raise InvalidStateTransition("Dismiss reason must not exceed 2000 characters")
         finding.status = target
         finding.resolved_by_id = user_id
-        finding.updated_at = datetime.now(UTC)
+        finding.resolution_note = reason.strip() if reason else None
+        finding.resolved_at = finding.updated_at = datetime.now(UTC)
+        from app.modules.analysis.finding_history import attach_history
+
+        previous = (
+            list(
+                self.session.scalars(
+                    select(ConsistencyFinding)
+                    .where(
+                        ConsistencyFinding.project_id == project_id,
+                        ConsistencyFinding.evaluation_fingerprint == finding.evaluation_fingerprint,
+                        ConsistencyFinding.id != finding.id,
+                        ConsistencyFinding.status == IssueStatus.DISMISSED,
+                    )
+                    .order_by(ConsistencyFinding.created_at.desc(), ConsistencyFinding.id.desc())
+                )
+            )
+            if finding.evaluation_fingerprint
+            else []
+        )
+        attach_history([finding, *previous])
         self.session.commit()
         self.session.refresh(finding)
         return finding

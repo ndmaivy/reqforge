@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
+    ApprovalReasonRequired,
     CrossProjectReferenceError,
     InvalidStateTransition,
     NeedNotFound,
@@ -277,6 +278,8 @@ class RequirementService:
         requirement = self.get(
             requirement_id, True, project_id, user_id, ProjectRole.EDITOR, for_update=True
         )
+        if requirement.status is not RequirementStatus.NEEDS_REVIEW:
+            raise InvalidStateTransition("Only requirements awaiting review can be approved")
         versions.check_precondition(requirement, if_match)
         outdated, validation_run_id = self.validation_state(requirement)
         has_open_high = any(
@@ -287,15 +290,21 @@ class RequirementService:
             raise InvalidStateTransition("Requirement must be revalidated before approval")
         if has_open_high and not payload.acknowledge_open_high_issues:
             raise InvalidStateTransition("Open high-severity issues must be acknowledged")
+        note = (payload.review_note or "").strip() or None
+        if has_open_high and note is None:
+            raise ApprovalReasonRequired(
+                "A non-blank review note is required to approve with open high-severity issues",
+                details={"requirement_id": str(requirement.id), "reason": "open_high_issues"},
+            )
         requirement.acknowledged_outdated_validation = outdated
         requirement.acknowledged_open_high_issues = has_open_high
-        requirement.review_note = payload.review_note
+        requirement.review_note = note
         return self._transition(
             requirement,
             RequirementStatus.APPROVED,
             user_id,
             ReviewDecision.APPROVED,
-            payload.review_note,
+            note,
             validation_analysis_run_id=validation_run_id,
             validation_status_snapshot="CURRENT",
         )
@@ -355,6 +364,16 @@ class RequirementService:
             )
         versions.capture_legacy(self.session, requirement, user_id)
         proposal_snapshot = snapshot_requirement(requirement)
+        if decision is ReviewDecision.APPROVED:
+            proposal_snapshot["approval_context"] = {
+                "acknowledged_open_high_issues": requirement.acknowledged_open_high_issues,
+                "validation_override_permitted": False,
+                "open_high_issue_ids": sorted(
+                    str(issue.id)
+                    for issue in requirement.issues
+                    if issue.status is IssueStatus.OPEN and issue.severity is IssueSeverity.HIGH
+                ),
+            }
         previous_status = requirement.status.value
         requirement.status = target
         requirement.reviewed_by_id = user_id
@@ -392,7 +411,11 @@ class RequirementService:
         user_id: UUID,
     ):
         self.get(
-            requirement_id, project_id=project_id, user_id=user_id, minimum_role=ProjectRole.EDITOR
+            requirement_id,
+            project_id=project_id,
+            user_id=user_id,
+            minimum_role=ProjectRole.EDITOR,
+            for_update=True,
         )
         issue = self.repository.get_issue(issue_id)
         if issue is None or issue.requirement_id != requirement_id:

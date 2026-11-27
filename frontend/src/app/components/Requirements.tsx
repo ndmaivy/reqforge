@@ -342,8 +342,12 @@ function ReqDetail({
   };
 
   const handleApproveAnyway = async () => {
+    if (req.validationOutdated) { toast.error(tr.requirements.validationOutdatedMsg); return; }
+    if (openHighIssues.length && !approvalNote.trim()) {
+      toast.error("Cần nhập lý do phê duyệt khi còn vấn đề High chưa đóng."); return;
+    }
     if (await onApprove({
-      acknowledge_outdated_validation: req.validationOutdated,
+      acknowledge_outdated_validation: false,
       acknowledge_open_high_issues: openHighIssues.length > 0,
       review_note: approvalNote.trim() || null,
     })) {
@@ -1137,7 +1141,9 @@ function ReqDetail({
               onChange={(event) => setApprovalNote(event.target.value)}
               maxLength={2000}
               rows={3}
-              placeholder="Optional review note"
+              aria-label="Lý do phê duyệt khi còn vấn đề High (bắt buộc)"
+              placeholder="Lý do phê duyệt khi còn vấn đề High (bắt buộc)"
+              required
               className="w-full rounded-md border px-3 py-2 outline-none"
               style={{ borderColor: "var(--border)", fontSize: "12.5px" }}
             />
@@ -1152,7 +1158,7 @@ function ReqDetail({
             </button>
             <button
               onClick={() => void handleApproveAnyway()}
-              disabled={actionBusy}
+              disabled={actionBusy || !approvalNote.trim() || req.validationOutdated}
               className="px-4 py-2 rounded-md text-white hover:opacity-90 disabled:opacity-60"
               style={{ background: "#DC2626", fontSize: "13px", fontWeight: 500 }}
             >

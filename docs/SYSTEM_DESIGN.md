@@ -716,3 +716,16 @@ and locations; historical batches are not backfilled. The old `/feedback/import`
 endpoint is now a deprecated **preview-only** alias, not a save endpoint.
 
 See [FILE implementation, contract and Manual E2E checklist](file_import_preview.md).
+
+
+## Gaps 3 4 7 traceability and structured source metadata
+
+Revision `20261123_0017` adds nullable source metadata on Feedback and nullable
+resolution note/time and evaluation snapshot/fingerprint on ConsistencyFinding.
+No history is backfilled. Finding dismissals require a reason and a subject row lock;
+equivalent prior dismissals are displayed as context, never automatic suppression.
+Approval with open High issues requires acknowledgement plus a reason. Outdated
+Validation remains a hard block; its old acknowledgement field is deprecated.
+New approval events preserve the acknowledged issue IDs within their immutable
+proposal snapshot. Detailed contracts, matching formula and Manual E2E checklist:
+[remaining_gaps_3_4_7.md](remaining_gaps_3_4_7.md).

@@ -47,6 +47,8 @@ def _target(client):
         "reqforge_file_api_test": 55444,
         "reqforge_con03_refresh_api_test": 55446,
         "reqforge_tests12_api_test": 55447,
+        "reqforge_notification_api_test": 55448,
+        "reqforge_remaining_gaps_api_test": 55449,
     }
     expected_port = verification_ports.get(engine.url.database, 55432)
     assert (engine.url.host, engine.url.port) == ("127.0.0.1", expected_port)
@@ -65,6 +67,8 @@ def _target(client):
         "reqforge_file_api_test",
         "reqforge_con03_refresh_api_test",
         "reqforge_tests12_api_test",
+        "reqforge_notification_api_test",
+        "reqforge_remaining_gaps_api_test",
     }
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT current_database()")) == engine.url.database

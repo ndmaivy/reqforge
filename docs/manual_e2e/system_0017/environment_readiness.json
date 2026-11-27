@@ -1,0 +1,77 @@
+{
+  "identity": {
+    "database": "reqforge_manual_e2e_0017",
+    "role": "manual_e2e_0017_test",
+    "postgres_version_number": "160015",
+    "cluster_id": "7712408788863471650",
+    "host": "127.0.0.1",
+    "port": 55450,
+    "revision": "20261123_0017",
+    "tables": 24,
+    "triggers": [
+      "trg_conflict_decision_pair",
+      "trg_conflict_review_immutable",
+      "trg_feedback_exclusion_immutable",
+      "trg_feedback_import_batch_history",
+      "trg_matching_proposal_immutable",
+      "trg_prevent_reviewed_user_need_delete",
+      "trg_requirement_versions_immutable",
+      "trg_review_decision_events_append_only"
+    ],
+    "counts": {
+      "analysis_runs": 0,
+      "consistency_findings": 0,
+      "feedback": 0,
+      "feedback_conflict_cases": 0,
+      "feedback_conflict_review_events": 0,
+      "feedback_exclusions": 0,
+      "feedback_import_batches": 0,
+      "feedback_matching_proposals": 0,
+      "feedback_need_links": 0,
+      "feedback_similarity_links": 0,
+      "need_requirement_links": 0,
+      "project_members": 0,
+      "projects": 0,
+      "public_feedback_forms": 0,
+      "requirement_baselines": 0,
+      "requirement_issues": 0,
+      "requirement_versions": 0,
+      "requirements": 0,
+      "review_decision_events": 0,
+      "user_need_evidence_reviews": 0,
+      "user_needs": 0,
+      "users": 0,
+      "validation_evidence_links": 0
+    },
+    "ai_provider": "stub",
+    "ai_client": "StubAIClient",
+    "frontend_origin": "http://127.0.0.1:5178",
+    "api_port": 18004,
+    "notification_opposition_rule_loaded": true
+  },
+  "health": {
+    "status": "ok"
+  },
+  "ready": {
+    "status": "ready"
+  },
+  "registered_endpoints": [
+    "/api/v1/projects/{project_id}/feedback",
+    "/api/v1/projects/{project_id}/feedback/import/preview",
+    "/api/v1/projects/{project_id}/feedback/import/confirm",
+    "/api/v1/projects/{project_id}/feedback/import-batches",
+    "/api/v1/projects/{project_id}/feedback/potential-contradictions",
+    "/api/v1/projects/{project_id}/feedback/exclusions",
+    "/api/v1/projects/{project_id}/requirements",
+    "/api/v1/projects/{project_id}/requirements/{requirement_id}/versions",
+    "/api/v1/projects/{project_id}/consistency-findings/{finding_id}/dismiss",
+    "/api/v1/projects/{project_id}/matching-proposals"
+  ],
+  "new_contracts_verified": true,
+  "existing_containers_and_old_manual_pids_unchanged": true,
+  "business_rows_created": false,
+  "service_pids": {
+    "serve_pid": 68744,
+    "web_pid": 69395
+  }
+}

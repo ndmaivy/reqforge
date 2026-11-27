@@ -585,16 +585,22 @@ class AnalysisDispatcher:
 
     @staticmethod
     async def _check_consistency(session: Session, run: AnalysisRun) -> None:
+        from app.modules.analysis.finding_history import capture_evaluation
+
         existing_open = list(
             session.scalars(
-                select(ConsistencyFinding).where(
+                select(ConsistencyFinding)
+                .where(
                     ConsistencyFinding.project_id == run.project_id,
                     ConsistencyFinding.status == IssueStatus.OPEN,
                 )
+                .order_by(ConsistencyFinding.id)
+                .with_for_update()
             )
         )
         for finding in existing_open:
             finding.status = IssueStatus.RESOLVED
+            finding.resolved_at = datetime.now(UTC)
 
         needs = list(
             session.scalars(
@@ -645,6 +651,12 @@ class AnalysisDispatcher:
                         suggestion="Link a confirmed need or add an external source reference.",
                     )
                 )
+        subjects = {item.id: item for item in [*needs, *requirements]}
+        for finding in findings:
+            finding.created_at = datetime.now(UTC)
+            capture_evaluation(
+                session, finding, subjects[finding.need_id or finding.requirement_id]
+            )
         session.add_all(findings)
         session.flush()
         stage_run_data(
@@ -675,6 +687,7 @@ class AnalysisDispatcher:
             "id": str(item.id),
             "content": item.content,
             "source": item.source,
+            "source_metadata": item.source_metadata,
             "feedback_date": item.feedback_date.isoformat() if item.feedback_date else None,
         }
 

@@ -118,16 +118,23 @@ def recognize_intent(content: str, context: str | None = None, segment: str | No
             break
     body = re.sub(r"^(?:nguoi dung|users|user) ", "", body)
     frame = extract_frame(body)
-    if frame.uncertainties or len(frame.actions) != 1 or len(frame.objects) != 1:
-        return None
-    action = frame.actions[0]
-    # A single primary action must start the request, not merely occur in a narrative.
-    if not body.startswith(action.quote + " "):
-        return None
-    family = action.concept
-    if family in {"enable", "disable"}:
-        polarity *= -1 if family == "disable" else 1
-        family = "toggle"
+    if body == "thong bao" and cue in {"cho phep", "khong cho phep"}:
+        # A bounded CON-only permission grammar: the directive itself is the action.
+        # Do not invent an enable verb or broaden the shared Gap 2 semantic extractor.
+        family = "notification_permission"
+        action_quote = cue
+    else:
+        if frame.uncertainties or len(frame.actions) != 1 or len(frame.objects) != 1:
+            return None
+        action = frame.actions[0]
+        # A single primary action must start the request, not merely occur in a narrative.
+        if not body.startswith(action.quote + " "):
+            return None
+        family = action.concept
+        action_quote = action.quote
+        if family in {"enable", "disable"}:
+            polarity *= -1 if family == "disable" else 1
+            family = "toggle"
     objects = sorted({item.concept for item in frame.objects})
     contexts = sorted({item.concept for item in frame.contexts})
     goals = sorted({item.concept for item in frame.goals})
@@ -136,7 +143,7 @@ def recognize_intent(content: str, context: str | None = None, segment: str | No
         normalized_content=text,
         object_concepts=objects,
         action_family=family,
-        action_quote=action.quote,
+        action_quote=action_quote,
         polarity="REQUESTED" if polarity == 1 else "OPPOSED",
         directive_quote=cue,
         context_concepts=contexts,

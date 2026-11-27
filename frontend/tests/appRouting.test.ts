@@ -27,6 +27,7 @@ let conflictReason = "analysis_history";
 let exclusionRows, exclusionFailure, exclusionDetailFailure;
 let documentPreview, documentPreviewFailure, documentConfirmFailure, confirmedImports, confirmedPayload;
 let versionRows, versionFailure, versionDetailFailure, versionCompareFailure, patchFailure, issueRows;
+let consistencyRows, findingTransitionFailure;
 const originalFetch = globalThis.fetch;
 
 function project(id: string) {
@@ -61,6 +62,7 @@ beforeEach(() => {
   matchingRows = []; matchingFeedback = []; matchingNeeds = []; createdNeed = null;
   projectRole = "OWNER"; matchingListFailure = 0; matchingDetailFailure = 0; resolveBehavior = "ok";
   feedbackAnalysisOutput = null; lastRunType = "validation"; matchingGate = null; eligibleNeedsFailure = 0;
+  consistencyRows = []; findingTransitionFailure = 0;
   versionRows = []; versionFailure = 0; versionDetailFailure = 0; versionCompareFailure = 0; patchFailure = 0; issueRows = [];
   feedbackFilterContract = "ingestion_v1";
   contradictionRows = []; contradictionFailure = 0;
@@ -349,7 +351,15 @@ beforeEach(() => {
       return response({ data: requirement });
     }
     if (path.endsWith(`/requirements/${REQ}`)) return denyDetail ? response({ error: { message: "Not found" } }, 404) : response({ data: requirement });
-    if (path.endsWith("/consistency-findings")) return response({ data: [] });
+    if (path.endsWith("/consistency-findings")) return response({ data: consistencyRows });
+    if (path.includes("/consistency-findings/") && path.endsWith("/dismiss")) {
+      if (findingTransitionFailure) return response({ error: { message: "Unable to save finding decision" } }, findingTransitionFailure);
+      const body = JSON.parse(init.body);
+      assert.ok(body.reason.trim());
+      const row = consistencyRows.find(row => path.includes(row.id));
+      Object.assign(row, { status: "DISMISSED", resolution_note: body.reason, resolved_at: date, resolved_by_id: user.id });
+      return response({ data: row });
+    }
     if (path.endsWith("/requirements") && includeRequirement) return response(list([requirement]));
     if (["feedback", "needs", "requirements", "analysis-runs"].some((suffix) => path.endsWith(`/${suffix}`))) return response({ ...list([]), filter_version: "ingestion_v1" });
     throw new Error(`Unmocked request ${method} ${path}`);
@@ -2938,4 +2948,106 @@ test("Tests12 adding manual feedback updates the suspected-pair warning without 
   await until(() => requests.some((r) => r.method === "POST" && r.path.endsWith("/feedback")));
   await until(() => warningBadge()?.textContent === "1");
   assert.equal(matchingFeedback.length, 1);
+});
+
+
+function setupConsistencyFinding() {
+  consistencyRows = [{ id: "finding-new", project_id: P1, analysis_run_id: RUN, need_id: NEED, requirement_id: null,
+    finding_type: "UNCOVERED_NEED", severity: "MEDIUM", description: "Confirmed Need has no coverage", evidence: null, suggestion: "Create requirement",
+    confidence: null, status: "OPEN", resolved_by_id: null, resolution_note: null, resolved_at: null, created_at: date, updated_at: date, related_dismissals: [] }];
+}
+
+test("Consistency dismiss requires a reason, sends trimmed text and displays immutable decision history", async () => {
+  setupConsistencyFinding();
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Bỏ qua"));
+  await click(button("Bỏ qua"));
+  const confirm = button("Xác nhận bỏ qua");
+  assert.ok(confirm.disabled);
+  await change(document.querySelector('[aria-label="Lý do dismiss"]'), "   ");
+  assert.ok(confirm.disabled);
+  await change(document.querySelector('[aria-label="Lý do dismiss"]'), "  Accepted external backlog  ");
+  await click(confirm);
+  await until(() => consistencyRows[0].status === "DISMISSED" && !document.querySelector('[aria-label="Lý do dismiss"]'));
+  assert.deepEqual(requests.find(row => row.path.endsWith('/finding-new/dismiss')).body, { reason: "Accepted external backlog" });
+  await click(button("Chi tiết / lịch sử"));
+  assert.ok(text().includes("Accepted external backlog") && text().includes(user.id));
+});
+
+test("Consistency dismiss keeps its draft after error and VIEWER can read history without a decision control", async () => {
+  setupConsistencyFinding(); findingTransitionFailure = 409;
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Bỏ qua")); await click(button("Bỏ qua"));
+  await change(document.querySelector('[aria-label="Lý do dismiss"]'), "My saved draft");
+  await click(button("Xác nhận bỏ qua"));
+  await until(() => document.querySelector('[role=alert]'));
+  assert.equal(document.querySelector('textarea').value, "My saved draft");
+  assert.equal(consistencyRows[0].status, "OPEN");
+  await React.act(async () => root.unmount()); root = null;
+  projectRole = "VIEWER";
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Chi tiết / lịch sử"));
+  assert.equal(button("Bỏ qua"), undefined);
+});
+
+test("High issue approval requires a non-blank note and never submits an outdated override", async () => {
+  issueRows = [{ id: NEED, requirement_id: REQ, issue_type: "MISSING_INFORMATION", severity: "HIGH", description: "Known high risk", status: "OPEN", source_analysis_run_id: RUN }];
+  requirement.issues = issueRows;
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => button("Duyệt")); await click(button("Duyệt"));
+  await until(() => button("Phê duyệt dù sao"));
+  assert.ok(button("Phê duyệt dù sao").disabled);
+  const field = document.querySelector('[aria-label="Lý do phê duyệt khi còn vấn đề High (bắt buộc)"]');
+  await change(field, "  "); assert.ok(button("Phê duyệt dù sao").disabled);
+  await change(field, "  Accepted known risk  "); await click(button("Phê duyệt dù sao"));
+  await until(() => requests.some(row => row.path.endsWith('/approve')));
+  const payload = requests.find(row => row.path.endsWith('/approve')).body;
+  assert.equal(payload.review_note, "Accepted known risk");
+  assert.equal(payload.acknowledge_open_high_issues, true);
+  assert.equal(payload.acknowledge_outdated_validation, false);
+});
+
+test("Structured source metadata displays separately from file provenance without inventing legacy fields", async () => {
+  setupFileOrigins();
+  matchingFeedback[0].source_metadata = { schema_version: 1, survey_name: "Graduation Survey", question_code: "Q-21", rating: 4 };
+  await mount(`/projects/${P1}/feedback`);
+  await until(() => text().includes(matchingFeedback[0].content));
+  await openFeedbackRow(matchingFeedback[0].content);
+  assert.ok(text().includes("Graduation Survey") && text().includes("Q-21"));
+  assert.ok(originSection(), "Original file provenance still has its own section");
+});
+
+test("Equivalent prior dismissals are visible but a new Finding remains open for BA review", async () => {
+  setupConsistencyFinding();
+  consistencyRows[0].related_dismissals = [{ id: "old-finding", analysis_run_id: RUN, resolution_note: "Previous explicit reason", resolved_by_id: user.id, resolved_at: date }];
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Chi tiết / lịch sử")); await click(button("Chi tiết / lịch sử"));
+  assert.ok(text().includes("Previous explicit reason") && text().includes("old-finding"));
+  assert.equal(consistencyRows[0].status, "OPEN");
+  assert.equal(requests.filter(row => row.method === "POST").length, 0);
+});
+
+test("Recording feedback stores structured source fields separately from notes and original source", async () => {
+  await mount(`/projects/${P1}/feedback`);
+  await until(() => button("Thêm phản hồi")); await click(button("Thêm phản hồi"));
+  await until(() => document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'));
+  await change(document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'), "New source metadata feedback");
+  await change(document.querySelector('[aria-label="Tên khảo sát"]'), "Survey May");
+  await change(document.querySelector('[aria-label="Mã câu hỏi"]'), "Q-3");
+  await click(button("Record Feedback"));
+  await until(() => requests.some(row => row.method === "POST" && row.path.endsWith('/feedback')));
+  const body = requests.find(row => row.method === "POST" && row.path.endsWith('/feedback')).body;
+  assert.equal(body.source_metadata.survey_name, "Survey May");
+  assert.equal(body.source_metadata.question_code, "Q-3");
+  assert.equal(body.notes, null);
+  assert.equal(body.source, "Interview", "Metadata does not silently rewrite the source channel");
+});
+
+test("An older backend without dismiss-reason support cannot silently accept an unaudited dismiss", async () => {
+  setupConsistencyFinding(); delete consistencyRows[0].resolution_note;
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Bỏ qua"));
+  assert.ok(button("Bỏ qua").disabled);
+  assert.ok(button("Bỏ qua").title.includes("Backend chưa hỗ trợ"));
+  assert.equal(requests.filter(row => row.path.endsWith('/dismiss')).length, 0);
 });

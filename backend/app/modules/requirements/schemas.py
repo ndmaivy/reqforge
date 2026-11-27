@@ -72,9 +72,18 @@ class RequirementUpdate(BaseModel):
 class RequirementApprovalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    acknowledge_outdated_validation: bool = False
+    acknowledge_outdated_validation: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Compatibility only; outdated or missing validation always blocks approval.",
+    )
     acknowledge_open_high_issues: bool = False
     review_note: str | None = Field(default=None, max_length=2_000)
+
+    @field_validator("review_note")
+    @classmethod
+    def normalize_note(cls, value):
+        return value.strip() or None if value is not None else None
 
 
 class RequirementRevisionSuggestionRequest(BaseModel):

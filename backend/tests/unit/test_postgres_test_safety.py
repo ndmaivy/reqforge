@@ -177,6 +177,8 @@ def test_non_postgres_test_url_is_rejected():
         ("reqforge_file_api_test", "file_test", 55444),
         ("reqforge_con03_refresh_api_test", "con03_refresh_test", 55446),
         ("reqforge_tests12_api_test", "tests12_test", 55447),
+        ("reqforge_notification_api_test", "notification_test", 55448),
+        ("reqforge_remaining_gaps_api_test", "remaining_gaps_test", 55449),
     ],
 )
 def test_import_disposable_requires_confirmation_and_its_own_port_without_connecting(
@@ -214,6 +216,8 @@ def test_import_disposable_requires_confirmation_and_its_own_port_without_connec
         55445,
         55446,
         55447,
+        55448,
+        55449,
     ):
         if other_port == port:
             continue
@@ -225,7 +229,7 @@ def test_import_disposable_requires_confirmation_and_its_own_port_without_connec
 
 
 def test_expected_revision_is_read_from_migration_files_without_database_access():
-    assert migration_head() == "20261118_0016"
+    assert migration_head() == "20261123_0017"
 
 
 def test_sqlite_schema_is_ready_before_app_startup(monkeypatch, tmp_path):

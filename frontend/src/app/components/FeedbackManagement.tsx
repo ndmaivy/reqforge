@@ -1,3 +1,4 @@
+import { FeedbackSourceMetadataEditor, FeedbackSourceMetadataView } from "./FeedbackSourceMetadata";
 import { feedbackAction, feedbackPrimary } from "./feedbackActions";
 import { useContradictionWarning } from "../hooks/useContradictionWarning";
 import { feedbackViewParams, feedbackViews, readFeedbackView, type FeedbackView } from "../../utils/feedbackWorkspace";
@@ -116,6 +117,7 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
 
         <>{item.excluded && <p className="text-sm text-red-700">{tr.conflictReview.excluded}</p>}</>
         <FeedbackOrigin origin={item.origin} onOpenBatch={onOpenImportBatch} />
+        <FeedbackSourceMetadataView value={item.sourceMetadata} />
 
         {/* Meta */}
         <div className="space-y-2.5">
@@ -709,7 +711,7 @@ export function FeedbackManagement({
   const emptyRecord = () => ({
     text: "", source: "Interview" as FeedbackSource, userSegment: "",
     sourceReference: "", collectedDate: new Date().toLocaleDateString("vi-VN", { day: "numeric", month: "long", year: "numeric" }),
-    context: "", notes: "",
+    context: "", notes: "", metadata: { schema_version: 1 } as import("../../types/feedback").FeedbackSourceMetadata,
   });
   const [recordForm, setRecordForm] = useState(emptyRecord());
   const [recordError, setRecordError] = useState("");
@@ -744,7 +746,9 @@ export function FeedbackManagement({
         source: recordForm.source,
         user_segment: recordForm.userSegment.trim() || null,
         context: recordForm.context.trim() || null,
-        notes: [recordForm.sourceReference.trim(), recordForm.notes.trim()].filter(Boolean).join(" — ") || null,
+        notes: recordForm.notes.trim() || null,
+        ...(Object.entries(recordForm.metadata).some(([key, value]) => key !== "schema_version" && value != null && value !== "") || recordForm.sourceReference.trim()
+          ? { source_metadata: { ...recordForm.metadata, reference_code: recordForm.sourceReference.trim() || null } } : {}),
         feedback_date: parseFeedbackDate(recordForm.collectedDate),
       });
       closeRecord();
@@ -1098,10 +1102,10 @@ export function FeedbackManagement({
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Source Reference</label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Mã tham chiếu nguồn (không chứa dữ liệu cá nhân)</label>
                 <input type="text" value={recordForm.sourceReference}
                   onChange={(e) => setRecordForm(f => ({ ...f, sourceReference: e.target.value }))}
-                  placeholder="e.g. Interview #21"
+                  placeholder="e.g. Interview-21" maxLength={120}
                   className="w-full rounded-md border px-3 py-2 outline-none"
                   style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
               </div>
@@ -1113,6 +1117,8 @@ export function FeedbackManagement({
                   style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
               </div>
             </div>
+
+            <FeedbackSourceMetadataEditor value={recordForm.metadata} onChange={metadata => setRecordForm(form => ({ ...form, metadata }))} />
 
             <div>
               <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Context / Page</label>

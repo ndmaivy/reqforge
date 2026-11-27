@@ -28,6 +28,8 @@ DISPOSABLE_API_DATABASES = frozenset(
         "reqforge_file_api_test",
         "reqforge_con03_refresh_api_test",
         "reqforge_tests12_api_test",
+        "reqforge_notification_api_test",
+        "reqforge_remaining_gaps_api_test",
     }
 )
 CLEANUP_ENV = "REQFORGE_ALLOW_TEST_DB_CLEANUP"

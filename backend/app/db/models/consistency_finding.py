@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, Enum, ForeignKey, Index, Numeric, Text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -16,6 +28,7 @@ class ConsistencyFinding(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_consistency_findings_project_id", "project_id"),
         Index("ix_consistency_findings_status", "status"),
+        Index("ix_finding_equivalence", "project_id", "evaluation_fingerprint"),
         CheckConstraint(
             "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
             name="ck_consistency_findings_confidence_range",
@@ -50,3 +63,9 @@ class ConsistencyFinding(TimestampMixin, Base):
         server_default=IssueStatus.OPEN.value,
     )
     resolved_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    resolution_note: Mapped[str | None] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    evaluation_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    evaluation_snapshot: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )

@@ -187,6 +187,7 @@ function toUiFeedback(feedback: FeedbackDto): FeedbackItem {
           year: "numeric",
         }).format(parsedDate),
     origin: feedback.origin,
+    sourceMetadata: feedback.source_metadata,
     recordedAt: feedback.recorded_at,
     createdAt: feedback.created_at,
     isNoise: feedback.is_noise,
@@ -326,6 +327,10 @@ function toUiConsistencyFinding(finding: ConsistencyFindingDto): RequirementIssu
     suggestion: finding.suggestion ?? finding.evidence ?? "Review this cross-project finding.",
     status: issueStatus(finding.status),
     origin: "consistency",
+    resolutionNote: finding.resolution_note,
+    resolvedById: finding.resolved_by_id,
+    resolvedAt: finding.resolved_at,
+    relatedDismissals: finding.related_dismissals,
   };
 }
 
@@ -811,10 +816,11 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
   const transitionAnalysisIssue = async (
     issue: RequirementIssue,
     action: "resolve" | "dismiss",
+    reason?: string,
   ): Promise<void> => {
     if (!activeProject) throw new Error("No active project selected.");
     if (issue.origin === "consistency") {
-      const updated = await transitionConsistencyFinding(activeProject.id, issue.id, action);
+      const updated = await transitionConsistencyFinding(activeProject.id, issue.id, action, reason);
       setConsistencyFindings((current) => current.map((item) => item.id === updated.id ? updated : item));
       return;
     }

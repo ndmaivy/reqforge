@@ -62,10 +62,11 @@ export async function transitionConsistencyFinding(
   projectId: string,
   findingId: string,
   action: "resolve" | "dismiss",
+  reason?: string,
 ): Promise<ConsistencyFindingDto> {
   const response = await apiRequest<DataResponse<ConsistencyFindingDto>>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/consistency-findings/${encodeURIComponent(findingId)}/${action}`,
-    { method: "POST" },
+    { method: "POST", ...(action === "dismiss" ? { body: JSON.stringify({ reason: reason?.trim() ?? "" }) } : {}) },
   );
   return response.data;
 }

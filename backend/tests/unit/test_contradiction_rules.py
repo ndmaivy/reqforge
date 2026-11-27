@@ -124,3 +124,58 @@ def test_pending_resolved_ranking_is_global_deterministic_and_matches_small_orac
         pages.extend(data)
     assert pages == expected
     assert ranked_pairs(items, 10**100, 20, resolved)[0] == []
+
+
+@pytest.mark.parametrize(
+    "positive,negative",
+    [
+        ("Cho phép thông báo", "Không cho phép thông báo"),
+        ("Cho phép bật thông báo", "Không cho phép bật thông báo"),
+        ("Bật thông báo", "Tắt thông báo"),
+        ("CHO PHEP THONG BAO.", "khong cho phep thong bao!"),
+        (unicodedata.normalize("NFD", "Cho phép thông báo"), "Không cho phép thông báo"),
+    ],
+)
+def test_notification_permission_and_toggle_opposites(positive, negative):
+    pairs, total, recognized = detect_pairs([feedback(1, positive), feedback(2, negative)], 1, 20)
+    assert total == 1 and recognized == 2
+    pair = pairs[0]
+    assert pair.evidence_a.object_concepts == pair.evidence_b.object_concepts == ["notification"]
+    assert pair.evidence_a.polarity == "REQUESTED" and pair.evidence_b.polarity == "OPPOSED"
+    assert pair.assessment == "HEURISTIC_NEEDS_BA_REVIEW"
+    if "bật" not in positive and not positive.startswith("Bật"):
+        assert pair.evidence_a.action_quote == "cho phep"
+        assert pair.evidence_b.action_quote == "khong cho phep"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "Cho phép thông báo",
+        "Không cho phép đăng nhập Google",
+        "Không cho phép báo cáo",
+        "Không thể bật thông báo",
+        "Thông báo không hoạt động",
+        "Lỗi không cho phép thông báo",
+        "Trình duyệt không cho phép thông báo",
+        "Không cho phép thông báo do lỗi trình duyệt",
+        "Không cho phép thông báo?",
+        "Không chỉ cho phép thông báo",
+        "Không phải không cho phép thông báo",
+        "Không cho phép thông báo trên điện thoại",
+        "Không cho phép thông báo khi đang lái xe",
+    ],
+)
+def test_notification_permission_abstains_for_same_intent_other_objects_and_incidents(other):
+    assert detect_pairs([feedback(1, "Cho phép thông báo"), feedback(2, other)], 1, 20)[1] == 0
+
+
+def test_notification_permission_respects_external_context_and_segment():
+    first = feedback(1, "Cho phép thông báo", context="web", user_segment="BA")
+    second = feedback(2, "Không cho phép thông báo", context="mobile", user_segment="BA")
+    assert detect_pairs([first, second], 1, 20)[1] == 0
+    second.context = "web"
+    second.user_segment = "end user"
+    assert detect_pairs([first, second], 1, 20)[1] == 0
+    second.user_segment = "ba"
+    assert detect_pairs([first, second], 1, 20)[1] == 1

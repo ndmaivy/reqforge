@@ -51,6 +51,11 @@ class InvalidStateTransition(DomainError):
     status_code = 409
 
 
+class ApprovalReasonRequired(DomainError):
+    code = "APPROVAL_REASON_REQUIRED"
+    status_code = 422
+
+
 class RequirementPreconditionRequired(DomainError):
     code = "REQUIREMENT_PRECONDITION_REQUIRED"
     status_code = 428

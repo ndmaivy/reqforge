@@ -24,7 +24,9 @@ def test_migration_graph_and_postgres_sql_without_connecting():
     config = Config()
     config.set_main_option("script_location", str(root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["20261118_0016"]
+    assert scripts.get_heads() == ["20261123_0017"]
+    assert scripts.get_revision("20261123_0017").down_revision == "20261118_0016"
+    assert scripts.get_revision("20261118_0016").down_revision == "20261117_0015"
     assert scripts.get_revision("20261117_0015").down_revision == "20261116_0014"
     assert scripts.get_revision("20261116_0014").down_revision == "20261110_0013"
     assert scripts.get_revision("20261110_0013").down_revision == "20261109_0012"
@@ -101,3 +103,38 @@ def test_ai_creation_never_invents_missing_generation_provenance():
     with pytest.raises(InvalidStateTransition, match="Generation run"):
         append_version(session, Mock(), "AI_GENERATION")
     session.add.assert_not_called()
+
+
+def test_remaining_gaps_migration_is_nullable_additive_and_refuses_lossy_downgrade():
+    root = Path(__file__).parents[2]
+    spec = spec_from_file_location(
+        "remaining_migration", root / "alembic/versions/20261123_0017_remaining_gaps.py"
+    )
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.down_revision == "20261118_0016"
+    buffer = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer}
+    )
+    with Operations.context(context):
+        migration.upgrade()
+    sql = buffer.getvalue()
+    assert "ADD COLUMN source_metadata JSONB" in sql
+    assert "ADD COLUMN evaluation_snapshot JSONB" in sql
+    assert "ix_finding_equivalence" in sql
+    assert "NOT NULL" not in sql and "UPDATE " not in sql and "INSERT INTO" not in sql
+    assert "DROP " not in sql and "TRUNCATE" not in sql
+    from unittest.mock import patch
+
+    for results in ([1], [0, 1]):
+        with (
+            Operations.context(context),
+            patch.object(
+                migration.op,
+                "get_bind",
+                return_value=SimpleNamespace(scalar=Mock(side_effect=results)),
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="would be lost"):
+                migration.downgrade()

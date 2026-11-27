@@ -40,6 +40,8 @@ def feedback_snapshot(item):
         "id": str(item.id),
         "content": item.content,
         "source": item.source,
+        # Keep legacy PENDING snapshots compatible when the new nullable field is absent.
+        **({"source_metadata": item.source_metadata} if item.source_metadata is not None else {}),
         "feedback_date": item.feedback_date.isoformat() if item.feedback_date else None,
     }
 

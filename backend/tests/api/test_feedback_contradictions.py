@@ -48,6 +48,8 @@ def record(client, project, content):
             None,
         ),
         ("Bật thông báo.", "Tắt thông báo.", 1, "ENABLE_DISABLE"),
+        ("Cho phép thông báo", "Không cho phép thông báo", 1, "OPPOSITE_REQUEST"),
+        ("Cho phép bật thông báo", "Không cho phép bật thông báo", 1, "ENABLE_DISABLE"),
     ],
 )
 def test_opposition_examples_through_authorized_database_api(client, left, right, expected, reason):
@@ -250,3 +252,45 @@ def test_review_priority_and_pending_count_apply_before_server_pagination(client
     assert client.get(endpoint(project)).json() == all_data
     other = create_project(client)["id"]
     assert client.get(endpoint(other)).json()["pending_pair_count"] == 0
+
+
+def test_notification_warning_is_read_only_and_does_not_merge_with_google_or_other_projects(client):
+    from app.db.models import FeedbackConflictReviewEvent, FeedbackExclusion
+
+    project = create_project(client)["id"]
+    other = create_project(client)["id"]
+    rows = [
+        record(client, project, content)
+        for content in (
+            "Cho phép thông báo",
+            "Không cho phép thông báo",
+            "Cho phép đăng nhập bằng Google",
+            "Không cho phép đăng nhập bằng Google",
+        )
+    ]
+    record(client, other, "Không cho phép thông báo")
+    with client.app.state.session_factory() as session:
+        before = {
+            row.id: (row.content, row.status, row.updated_at)
+            for row in session.scalars(select(Feedback))
+        }
+    first = client.get(endpoint(project))
+    assert first.status_code == 200
+    body = first.json()
+    assert body["meta"]["total"] == body["pending_pair_count"] == 2
+    pairs = {
+        frozenset([pair["feedback_a"]["id"], pair["feedback_b"]["id"]]) for pair in body["data"]
+    }
+    assert pairs == {
+        frozenset(row["id"] for row in rows[:2]),
+        frozenset(row["id"] for row in rows[2:]),
+    }
+    assert client.get(endpoint(project)).json() == body
+    assert client.get(endpoint(other)).json()["meta"]["total"] == 0
+    with client.app.state.session_factory() as session:
+        assert {
+            row.id: (row.content, row.status, row.updated_at)
+            for row in session.scalars(select(Feedback))
+        } == before
+        for model in (FeedbackConflictReviewEvent, FeedbackExclusion, AnalysisRun):
+            assert session.scalar(select(func.count()).select_from(model)) == 0

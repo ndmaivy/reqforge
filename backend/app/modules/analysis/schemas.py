@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models.enums import AnalysisStatus, AnalysisType
 
@@ -75,6 +75,26 @@ class AnalysisAcceptedResponse(BaseModel):
     reused: bool = False
 
 
+class FindingDismissRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value):
+        if not value.strip():
+            raise ValueError("Dismiss reason must not be blank")
+        return value.strip()
+
+
+class FindingDismissalHistory(BaseModel):
+    id: UUID
+    analysis_run_id: UUID
+    resolution_note: str | None
+    resolved_by_id: UUID | None
+    resolved_at: datetime | None
+
+
 class ConsistencyFindingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -91,5 +111,10 @@ class ConsistencyFindingResponse(BaseModel):
     confidence: Decimal | None
     status: str
     resolved_by_id: UUID | None
+    resolution_note: str | None = None
+    resolved_at: datetime | None = None
+    evaluation_fingerprint: str | None = None
+    evaluation_snapshot: dict | None = None
+    related_dismissals: list[FindingDismissalHistory] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime

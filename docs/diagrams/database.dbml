@@ -87,6 +87,7 @@ Table feedback {
   import_batch_id uuid
   content text [not null]
   source varchar(255)
+  source_metadata jsonb [note: "Nullable structured source descriptors v1; independent of import origin"]
   user_segment varchar(255)
   context text
   notes text
@@ -247,8 +248,16 @@ Table consistency_findings {
   confidence decimal(5,4)
   status issue_status [not null, default: 'OPEN']
   resolved_by_id uuid [ref: > users.id]
+  resolution_note text
+  resolved_at timestamp
+  evaluation_fingerprint varchar(64)
+  evaluation_snapshot jsonb
   created_at timestamp [not null]
   updated_at timestamp [not null]
+
+  indexes {
+    (project_id, evaluation_fingerprint)
+  }
 }
 
 Table requirement_baselines {

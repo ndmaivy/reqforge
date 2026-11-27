@@ -7,6 +7,8 @@ import { SimpleSelect } from "./SimpleSelect";
 import { useLanguage } from "../i18n/LanguageContext";
 import { getErrorMessage } from "../../services/api";
 import type { AnalysisRunDto } from "../../types/analysis";
+import { FindingDismissDialog } from "./FindingDismissDialog";
+import { Modal } from "./Modal";
 
 
 interface AnalysisProps {
@@ -16,7 +18,7 @@ interface AnalysisProps {
   feedback: FeedbackItem[];
   runs: AnalysisRunDto[];
   onRunConsistency: (signal?: AbortSignal) => Promise<AnalysisRunDto>;
-  onTransitionIssue: (issue: RequirementIssue, action: "resolve" | "dismiss") => Promise<void>;
+  onTransitionIssue: (issue: RequirementIssue, action: "resolve" | "dismiss", reason?: string) => Promise<void>;
   onOpenMatchingReview?: (target: import("../../types/matching").MatchingTarget) => void;
   readOnly?: boolean;
 }
@@ -33,6 +35,8 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
   const [scope, setScope] = useState(SCOPE_ALL);
   const [activeTab, setActiveTab] = useState<"issues" | "coverage">("issues");
   const [runningConsistency, setRunningConsistency] = useState(false);
+  const [dismissTarget, setDismissTarget] = useState<RequirementIssue | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<RequirementIssue | null>(null);
 
   const confirmedNeeds = needs.filter((n) => n.status === "Confirmed");
   const coveredNeeds = confirmedNeeds.filter((n) => requirements.some((r) => r.sourceNeedId === n.id && r.status !== "Rejected"));
@@ -286,12 +290,13 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
                       </span>
                     </td>
                     <td className="px-4 py-4">
+                      {issue.origin === "consistency" && <button className="rounded border px-2 py-1 text-xs" onClick={() => setHistoryTarget(issue)}>Chi tiết / lịch sử</button>}
                       {!readOnly && issue.status === "Open" && (
                         <div className="flex items-center gap-1">
                           <button onClick={() => void transition(issue, "resolve")} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-green-50 transition-colors" style={{ fontSize: "11.5px", color: "#059669" }}>
                             <Check size={10} /> {tr.analysis.resolve}
                           </button>
-                          <button onClick={() => void transition(issue, "dismiss")} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors" style={{ fontSize: "11.5px", color: "#94A3B8" }}>
+                          <button disabled={issue.origin === "consistency" && issue.resolutionNote === undefined} title={issue.origin === "consistency" && issue.resolutionNote === undefined ? "Backend chưa hỗ trợ lưu lý do dismiss; cần nâng cấp trước khi xử lý." : undefined} onClick={() => issue.origin === "consistency" ? setDismissTarget(issue) : void transition(issue, "dismiss")} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors" style={{ fontSize: "11.5px", color: "#94A3B8" }}>
                             <X size={10} /> {tr.analysis.dismiss}
                           </button>
                         </div>
@@ -413,6 +418,29 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
             </div>
           </div>
         )}
+        {dismissTarget && <FindingDismissDialog description={dismissTarget.description} onClose={() => setDismissTarget(null)} onConfirm={async reason => {
+          await onTransitionIssue(dismissTarget, "dismiss", reason);
+          toast.success("Đã lưu lý do bỏ qua cảnh báo");
+        }} />}
+        {historyTarget && <Modal title="Chi tiết và lịch sử Finding" onClose={() => setHistoryTarget(null)}>
+          <div className="space-y-3 p-5 text-sm">
+            <p>{historyTarget.description}</p><p>{historyTarget.suggestion}</p>
+            <p>Trạng thái: {historyTarget.status}</p>
+            {historyTarget.status !== "Open" && <div className="rounded border p-3">
+              <p>Lý do: {historyTarget.resolutionNote ?? "Không có lý do được ghi nhận"}</p>
+              <p>Người xử lý: {historyTarget.resolvedById ?? "Không có reviewer được ghi nhận (hệ thống hoặc dữ liệu cũ)"}</p>
+              <p>Thời điểm xử lý: {historyTarget.resolvedAt ? new Date(historyTarget.resolvedAt).toLocaleString() : "Không được ghi nhận riêng"}</p>
+            </div>}
+            <h3 className="font-semibold">Các lần dismiss trước có snapshot tương đương</h3>
+            <p className="text-xs text-slate-600">Lịch sử để tham khảo; cảnh báo mới không tự động bị bỏ qua. Dữ liệu cũ thiếu snapshot không được suy đoán tương đương.</p>
+            {!historyTarget.relatedDismissals?.length && <p>Chưa có lịch sử tương đương được xác minh.</p>}
+            {historyTarget.relatedDismissals?.map(old => <div key={old.id} className="rounded border p-3">
+              <p>{old.resolution_note ?? "Không có ghi chú"}</p><p>Reviewer: {old.resolved_by_id ?? "Không được ghi nhận"}</p>
+              <p>{old.resolved_at ? new Date(old.resolved_at).toLocaleString() : "Không được ghi nhận thời điểm"}</p>
+              <p className="break-all text-xs">Finding: {old.id} · AnalysisRun: {old.analysis_run_id}</p>
+            </div>)}
+          </div>
+        </Modal>}
       </div>
     </div>
   );

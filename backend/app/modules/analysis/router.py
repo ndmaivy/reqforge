@@ -16,6 +16,7 @@ from app.modules.analysis.schemas import (
     AnalysisRunResponse,
     ConsistencyFindingResponse,
     FeedbackAnalysisRequest,
+    FindingDismissRequest,
     RequirementGenerationRequest,
 )
 from app.modules.analysis.service import AnalysisService
@@ -217,9 +218,10 @@ def _transition_finding(
     request: Request,
     session: Session,
     user_id: UUID,
+    reason: str | None = None,
 ) -> DataResponse[ConsistencyFindingResponse]:
     finding = AnalysisService(session, request.app.state.ai_client).transition_finding(
-        project_id, finding_id, target, user_id
+        project_id, finding_id, target, user_id, reason
     )
     return DataResponse(data=ConsistencyFindingResponse.model_validate(finding))
 
@@ -248,9 +250,38 @@ def dismiss_consistency_finding(
     project_id: UUID,
     finding_id: UUID,
     request: Request,
+    payload: FindingDismissRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> DataResponse[ConsistencyFindingResponse]:
     return _transition_finding(
-        project_id, finding_id, IssueStatus.DISMISSED, request, session, current_user.id
+        project_id,
+        finding_id,
+        IssueStatus.DISMISSED,
+        request,
+        session,
+        current_user.id,
+        payload.reason,
     )
+
+
+@project_router.get(
+    "/consistency-findings/{finding_id}",
+    response_model=DataResponse[ConsistencyFindingResponse],
+)
+def get_consistency_finding(
+    project_id: UUID,
+    finding_id: UUID,
+    request: Request,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    from app.core.exceptions import ConsistencyFindingNotFound
+
+    rows = AnalysisService(session, request.app.state.ai_client).list_findings(
+        project_id, current_user.id
+    )
+    finding = next((row for row in rows if row.id == finding_id), None)
+    if finding is None:
+        raise ConsistencyFindingNotFound("Consistency finding not found")
+    return DataResponse(data=ConsistencyFindingResponse.model_validate(finding))

@@ -67,6 +67,18 @@ export interface ConsistencyFindingDto {
   confidence: number | string | null;
   status: "OPEN" | "RESOLVED" | "DISMISSED";
   resolved_by_id: string | null;
+  resolution_note?: string | null;
+  resolved_at?: string | null;
+  evaluation_fingerprint?: string | null;
+  related_dismissals?: FindingDismissalHistory[];
   created_at: string;
   updated_at: string;
+}
+
+export interface FindingDismissalHistory {
+  id: string;
+  analysis_run_id: string;
+  resolution_note: string | null;
+  resolved_by_id: string | null;
+  resolved_at: string | null;
 }

@@ -1,14 +1,42 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from app.api.schemas import ListResponse
 from app.db.models.enums import FeedbackStatus
+
+
+class FeedbackSourceMetadata(BaseModel):
+    """Explicit non-personal source descriptors, independent of immutable file origin."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    schema_version: Literal[1] = 1
+    reference_code: str | None = Field(None, max_length=120, pattern=r"^[\w. /:-]+$")
+    survey_name: str | None = Field(None, max_length=160)
+    question_code: str | None = Field(None, max_length=80, pattern=r"^[\w. -]+$")
+    session_code: str | None = Field(None, max_length=80, pattern=r"^[\w. -]+$")
+    product_version: str | None = Field(None, max_length=80)
+    platform: Literal["WEB", "MOBILE", "DESKTOP", "OTHER"] | None = None
+    rating: StrictInt | None = Field(None, ge=1, le=5)
+
+    @field_validator(
+        "reference_code", "survey_name", "question_code", "session_code", "product_version"
+    )
+    @classmethod
+    def trim_value(cls, value):
+        return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def bounded_payload(self):
+        if len(json.dumps(self.model_dump(), ensure_ascii=False).encode()) > 2048:
+            raise ValueError("Source metadata must not exceed 2048 UTF-8 bytes")
+        return self
 
 
 class FeedbackCreate(BaseModel):
@@ -16,6 +44,7 @@ class FeedbackCreate(BaseModel):
 
     content: str = Field(min_length=1, max_length=20_000)
     source: str | None = Field(default=None, max_length=255)
+    source_metadata: FeedbackSourceMetadata | None = None
     user_segment: str | None = Field(default=None, max_length=255)
     context: str | None = None
     notes: str | None = None
@@ -36,6 +65,7 @@ class FeedbackUpdate(BaseModel):
 
     content: str | None = Field(default=None, min_length=1, max_length=20_000)
     source: str | None = Field(default=None, max_length=255)
+    source_metadata: FeedbackSourceMetadata | None = None
     user_segment: str | None = Field(default=None, max_length=255)
     context: str | None = None
     notes: str | None = None
@@ -108,6 +138,7 @@ class FeedbackResponse(BaseModel):
     project_id: UUID
     content: str
     source: str | None
+    source_metadata: FeedbackSourceMetadata | None = None
     user_segment: str | None
     context: str | None
     notes: str | None

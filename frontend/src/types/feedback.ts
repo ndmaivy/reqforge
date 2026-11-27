@@ -1,3 +1,14 @@
+export interface FeedbackSourceMetadata {
+  schema_version: 1;
+  reference_code?: string | null;
+  survey_name?: string | null;
+  question_code?: string | null;
+  session_code?: string | null;
+  product_version?: string | null;
+  platform?: "WEB" | "MOBILE" | "DESKTOP" | "OTHER" | null;
+  rating?: number | null;
+}
+
 export type FeedbackStatusDto = "NEW" | "ANALYZED" | "ARCHIVED";
 
 export interface FeedbackDto {
@@ -5,6 +16,7 @@ export interface FeedbackDto {
   project_id: string;
   content: string;
   source: string | null;
+  source_metadata?: FeedbackSourceMetadata | null;
   user_segment: string | null;
   context: string | null;
   notes: string | null;
@@ -27,6 +39,7 @@ export interface FeedbackDto {
 export interface FeedbackCreateRequest {
   content: string;
   source?: string | null;
+  source_metadata?: FeedbackSourceMetadata | null;
   user_segment?: string | null;
   context?: string | null;
   notes?: string | null;
@@ -37,6 +50,7 @@ export interface FeedbackCreateRequest {
 export interface FeedbackUpdateRequest {
   content?: string;
   source?: string | null;
+  source_metadata?: FeedbackSourceMetadata | null;
   user_segment?: string | null;
   context?: string | null;
   notes?: string | null;
