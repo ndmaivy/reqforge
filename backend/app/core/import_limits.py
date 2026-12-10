@@ -20,6 +20,7 @@ class ImportBodyGuard:
                 "/feedback/import",
                 "/feedback/import/preview",
                 "/feedback/import/confirm",
+                "/documents",
             )
         )
         if scope["type"] != "http" or not targeted:

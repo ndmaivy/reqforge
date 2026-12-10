@@ -1,4 +1,4 @@
-"""Bounded, deterministic document candidates. No network, OCR, macros or LLM."""
+"""Bounded, deterministic document candidates. Local processing without network or LLM."""
 
 import csv
 import io
@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 
 from app.core.exceptions import ImportFileError
+from app.modules.feedback import local_ocr
 
 EXTRACTION_VERSION = "feedback_document_v2"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -24,6 +25,7 @@ class ImportLimits:
     max_pages: int = 50
     expanded_bytes: int = 30 * 1024 * 1024
     timeout_seconds: int = 20
+    pdf_ocr: bool = False
 
 
 def fail(reason, message):
@@ -293,6 +295,8 @@ def extract_direct(content, filename, limits=None, *, version=EXTRACTION_VERSION
             rows, warnings = extract_docx(content, limits)
         elif suffix == ".pdf":
             rows, warnings = extract_pdf(content, limits, legacy=version == "feedback_document_v1")
+            if any("PDF_OCR_REVIEW" in row["warnings"] for row in rows):
+                version = local_ocr.OCR_VERSION
         else:
             fail("UNSUPPORTED_FORMAT", "Only CSV, XLSX, DOCX and PDF are supported")
         if not rows:
@@ -393,20 +397,25 @@ def pdf_blocks(text, page_number, *, legacy=False):
 
 
 def extract_pdf(content, limits, *, legacy=False):
+    from contextlib import ExitStack
+
     from pypdf import PdfReader, apply_configuration
 
     if not content.startswith(b"%PDF-"):
         fail("INVALID_FILE", "Invalid PDF header")
     budget = min(limits.expanded_bytes, 2 * 1024 * 1024)
-    with apply_configuration(
-        maximum_declared_stream_length=budget,
-        zlib_maximum_output_length=budget,
-        lzw_maximum_output_length=budget,
-        run_length_maximum_output_length=budget,
-        array_based_stream_maximum_output_length=budget,
-        stream_decoding_work_maximum_length=limits.expanded_bytes,
-        array_maximum_element_count=10000,
-        dictionary_maximum_element_count=10000,
+    with (
+        ExitStack() as stack,
+        apply_configuration(
+            maximum_declared_stream_length=budget,
+            zlib_maximum_output_length=budget,
+            lzw_maximum_output_length=budget,
+            run_length_maximum_output_length=budget,
+            array_based_stream_maximum_output_length=budget,
+            stream_decoding_work_maximum_length=limits.expanded_bytes,
+            array_maximum_element_count=10000,
+            dictionary_maximum_element_count=10000,
+        ),
     ):
         reader = PdfReader(io.BytesIO(content), strict=True)
         if reader.is_encrypted:
@@ -429,6 +438,8 @@ def extract_pdf(content, limits, *, legacy=False):
             False,
             0,
         )
+        ocr_document = None
+        ocr_count = 0
         for number, page in enumerate(reader.pages, 1):
             stream = page.get_contents()
             if stream is not None:
@@ -438,7 +449,37 @@ def extract_pdf(content, limits, *, legacy=False):
             text = page.extract_text(extraction_mode="layout") or ""
             if len(text) > limits.max_chars:
                 fail("TEXT_LIMIT", "PDF text exceeds the limit")
-            if not text.strip():
+            if limits.pdf_ocr and not any(char.isalnum() for char in text):
+                ocr_count += 1
+                if ocr_count > local_ocr.MAX_PAGES:
+                    fail("OCR_PAGE_LIMIT", "PDF exceeds the local OCR page limit")
+                if ocr_document is None:
+                    ocr_document, binary = local_ocr.open_document(content)
+                    stack.callback(ocr_document.close)
+                recognized = local_ocr.recognize_page(
+                    ocr_document, binary, number, limits.max_chars
+                )
+                text, low_quality = recognized[:2]
+                geometry_data = recognized[2] if len(recognized) > 2 else {}
+                if not any(char.isalnum() for char in text):
+                    warnings.append(f"PDF_OCR_EMPTY_PAGE_{number}")
+                    continue
+                page_rows, page_warnings = pdf_blocks(text, number)
+                for row in page_rows:
+                    from app.modules.feedback.source_geometry import ocr_geometry
+
+                    row["geometry"] = ocr_geometry(
+                        geometry_data.get("words", []), row["fields"]["content"],
+                        geometry_data.get("width", 0), geometry_data.get("height", 0),
+                        low_quality=low_quality,
+                    )
+                    row["selected"] = False
+                    row["warnings"].append("PDF_OCR_REVIEW")
+                    if low_quality:
+                        row["warnings"].append("PDF_OCR_LOW_QUALITY")
+                rows.extend(page_rows)
+                warnings.extend(page_warnings)
+            elif not text.strip():
                 resources = page.get("/Resources", {})
                 resources = (
                     resources.get_object() if hasattr(resources, "get_object") else resources
@@ -453,15 +494,25 @@ def extract_pdf(content, limits, *, legacy=False):
                     ("PDF_OCR_PAGE_" if image_only else "PDF_EMPTY_PAGE_") + str(number)
                 )
                 continue
-            page_rows, page_warnings = pdf_blocks(text, number, legacy=legacy)
-            rows.extend(page_rows)
-            warnings.extend(page_warnings)
+            else:
+                page_rows, page_warnings = pdf_blocks(text, number, legacy=legacy)
+                if not legacy:
+                    from app.modules.feedback.source_geometry import text_geometry
+
+                    for row, geometry in zip(
+                        page_rows, text_geometry(content, page_rows), strict=True
+                    ):
+                        row["geometry"] = geometry
+                rows.extend(page_rows)
+                warnings.extend(page_warnings)
             if (
                 len(rows) > limits.max_rows
                 or sum(len(row["fields"]["content"]) for row in rows) > limits.max_chars
             ):
                 fail("TEXT_LIMIT", "PDF has too much extracted text")
         if not rows:
+            if ocr_count:
+                fail("OCR_NO_TEXT", "Local OCR found no readable text")
             fail(
                 "PDF_OCR_REQUIRED" if scanned else "PDF_NO_TEXT",
                 "PDF needs OCR; image extraction is unsupported"
@@ -473,8 +524,12 @@ def extract_pdf(content, limits, *, legacy=False):
 
 def _worker(sender, content, filename, options):
     try:
+        import os
         import resource
         import sys
+
+        if options.get("pdf_ocr"):
+            os.setsid()
 
         limit = resource.RLIMIT_DATA if sys.platform == "darwin" else resource.RLIMIT_AS
         try:
@@ -519,6 +574,8 @@ def _worker(sender, content, filename, options):
 def _extract_isolated_impl(content, filename, limits):
     """A disposable parser process bounds CPU/memory/wall time; no document files on disk."""
     import multiprocessing
+    import os
+    import signal
     import subprocess
     import sys
     import time
@@ -567,6 +624,12 @@ def _extract_isolated_impl(content, filename, limits):
         receiver.close()
         process.join(timeout=1)
         if process.is_alive():
+            if limits.pdf_ocr:
+                try:
+                    if os.getpgid(process.pid) == process.pid:
+                        os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             process.terminate()
         process.join(timeout=2)
         if process.is_alive():

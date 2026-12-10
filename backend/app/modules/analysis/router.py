@@ -183,11 +183,20 @@ def list_analysis_runs(
     page_size: int = Query(default=20, ge=1, le=100),
     analysis_type: AnalysisType | None = None,
     status_filter: AnalysisStatus | None = Query(default=None, alias="status"),
+    requirement_id: UUID | None = Query(
+        default=None, description="Filter validation history for one Requirement"
+    ),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> ListResponse[AnalysisRunResponse]:
     runs, total = AnalysisService(session, request.app.state.ai_client).list(
-        project_id, page, page_size, analysis_type, status_filter, current_user.id
+        project_id,
+        page,
+        page_size,
+        analysis_type,
+        status_filter,
+        current_user.id,
+        requirement_id=requirement_id,
     )
     return ListResponse(
         data=[AnalysisRunResponse.model_validate(run) for run in runs],

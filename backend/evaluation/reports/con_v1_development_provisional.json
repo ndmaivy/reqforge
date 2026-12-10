@@ -1,0 +1,656 @@
+{
+  "rule_version": "feedback_opposition_vi_en_v1",
+  "dataset_versions": [
+    "con_eval_v1"
+  ],
+  "models": [],
+  "implementation_sha256": {
+    "app/modules/feedback/contradictions.py": "0a6be8f55e3fcbfedc6832e1629f1d354085db72d9aa10435a436f7bcd12be40",
+    "app/modules/feedback/contradiction_candidates.py": "3c5664461bb7f6728ff8974981c3ee8689a3661c2c1e05b6f1403061afdb4099",
+    "app/modules/feedback/hybrid_detection.py": "5907849545e4614454292e8ff81e9595668ae962ce3c98caa3cfa556c258d8e9",
+    "app/ai/contradictions.py": "70742c2dd44b53361eb2a2c2c6ab179de10dd700a8735587139686f01dcb120f",
+    "app/ai/client.py": "73c8e189a5b0c3c25f1c643e144684924d78499b1eeae2c42c51a8d598c604d8",
+    "evaluation/contradictions.py": "c808f07c9bf187df6ee3207d850b2b02ccfdd7f29f984298b6cfc1d651d4d9bf"
+  },
+  "provisional_not_ground_truth": true,
+  "samples": 168,
+  "human_confirmed": 0,
+  "independent_annotation_claimed": false,
+  "source_counts": {
+    "synthetic": 168
+  },
+  "candidate_limit": 10,
+  "retrieval_version": "feedback_pair_dice_concepts_v1",
+  "prompt_version": "feedback_contradiction_prompt_v1",
+  "detection_version": "feedback_hybrid_v1",
+  "candidate_recall_at_k": 0.5,
+  "retrieval_missed_positive_ids": [
+    "con-v1-google-indirect-1",
+    "con-v1-google-indirect-2",
+    "con-v1-notification-indirect-1",
+    "con-v1-notification-indirect-2",
+    "con-v1-offline-indirect-1",
+    "con-v1-offline-indirect-2",
+    "con-v1-export-indirect-1",
+    "con-v1-export-indirect-2",
+    "con-v1-anonymous-indirect-1",
+    "con-v1-anonymous-indirect-2",
+    "con-v1-payment-indirect-1",
+    "con-v1-payment-indirect-2",
+    "con-v1-location-indirect-1",
+    "con-v1-location-indirect-2",
+    "con-v1-sharing-indirect-1",
+    "con-v1-sharing-indirect-2",
+    "con-v1-retention-indirect-1",
+    "con-v1-retention-indirect-2",
+    "con-v1-search-indirect-1",
+    "con-v1-search-indirect-2",
+    "con-v1-session-indirect-1",
+    "con-v1-session-indirect-2",
+    "con-v1-editing-indirect-1",
+    "con-v1-editing-indirect-2",
+    "con-v1-invite-indirect-1",
+    "con-v1-invite-indirect-2",
+    "con-v1-tracking-indirect-1",
+    "con-v1-tracking-indirect-2"
+  ],
+  "metric_policy": "UNCERTAIN/errors = no warning operationally; gold UNCERTAIN excluded from binary matrix; selective scores exclude abstentions. Missing cache entries make experiment metrics unavailable.",
+  "matrix_order": "rows true [NO_CONFLICT,CONTRADICTS]; columns predicted [NO_CONFLICT,CONTRADICTS]",
+  "latency_policy": "Rule timing measured here; LLM latency/usage reused from supplied cache. Hybrid subset accounting is not an independently timed live run.",
+  "summary": {
+    "rule": {
+      "TP": 6,
+      "FP": 0,
+      "TN": 84,
+      "FN": 50,
+      "precision": 1.0,
+      "recall": 0.10714285714285714,
+      "f1": 0.1935483870967742,
+      "accuracy": 0.6428571428571429,
+      "confusion_matrix": [
+        [
+          84,
+          0
+        ],
+        [
+          50,
+          6
+        ]
+      ],
+      "abstain": 162,
+      "errors": 0,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 0,
+      "binary_coverage": 0.04285714285714286,
+      "selective_decided_only": {
+        "TP": 6,
+        "FP": 0,
+        "TN": 0,
+        "FN": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "accuracy": 1.0,
+        "confusion_matrix": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "groups": {
+        "conditions_exceptions_negation": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        },
+        "different_scope": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        },
+        "direct": {
+          "TP": 6,
+          "FP": 0,
+          "TN": 0,
+          "FN": 22,
+          "precision": 1.0,
+          "recall": 0.21428571428571427,
+          "f1": 0.35294117647058826,
+          "accuracy": 0.21428571428571427,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              22,
+              6
+            ]
+          ],
+          "abstain": 22,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.21428571428571427,
+          "selective_decided_only": {
+            "TP": 6,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy": 1.0,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                6
+              ]
+            ]
+          }
+        },
+        "indirect": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 0,
+          "FN": 28,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "accuracy": 0.0,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              28,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        },
+        "insufficient_information": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 0,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": null,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 28,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": null,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        },
+        "similar_compatible": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        }
+      },
+      "latency_ms": 107.61116538196802,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_usd": null,
+      "experiment_status": "BASELINE_ONLY_NO_LLM_EXPERIMENT"
+    },
+    "llm_only": {
+      "TP": null,
+      "FP": null,
+      "TN": null,
+      "FN": null,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "accuracy": null,
+      "confusion_matrix": null,
+      "abstain": 168,
+      "errors": 168,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 0,
+      "binary_coverage": null,
+      "selective_decided_only": null,
+      "groups": null,
+      "latency_ms": null,
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "estimated_usd": null,
+      "experiment_status": "NOT_RUN",
+      "missing_prediction_ids": [
+        "con-v1-google-direct-1",
+        "con-v1-google-indirect-1",
+        "con-v1-google-similar_compatible-1",
+        "con-v1-google-different_scope-1",
+        "con-v1-google-conditions_exceptions_negation-1",
+        "con-v1-google-insufficient_information-1",
+        "con-v1-google-direct-2",
+        "con-v1-google-indirect-2",
+        "con-v1-google-similar_compatible-2",
+        "con-v1-google-different_scope-2",
+        "con-v1-google-conditions_exceptions_negation-2",
+        "con-v1-google-insufficient_information-2",
+        "con-v1-notification-direct-1",
+        "con-v1-notification-indirect-1",
+        "con-v1-notification-similar_compatible-1",
+        "con-v1-notification-different_scope-1",
+        "con-v1-notification-conditions_exceptions_negation-1",
+        "con-v1-notification-insufficient_information-1",
+        "con-v1-notification-direct-2",
+        "con-v1-notification-indirect-2",
+        "con-v1-notification-similar_compatible-2",
+        "con-v1-notification-different_scope-2",
+        "con-v1-notification-conditions_exceptions_negation-2",
+        "con-v1-notification-insufficient_information-2",
+        "con-v1-offline-direct-1",
+        "con-v1-offline-indirect-1",
+        "con-v1-offline-similar_compatible-1",
+        "con-v1-offline-different_scope-1",
+        "con-v1-offline-conditions_exceptions_negation-1",
+        "con-v1-offline-insufficient_information-1",
+        "con-v1-offline-direct-2",
+        "con-v1-offline-indirect-2",
+        "con-v1-offline-similar_compatible-2",
+        "con-v1-offline-different_scope-2",
+        "con-v1-offline-conditions_exceptions_negation-2",
+        "con-v1-offline-insufficient_information-2",
+        "con-v1-export-direct-1",
+        "con-v1-export-indirect-1",
+        "con-v1-export-similar_compatible-1",
+        "con-v1-export-different_scope-1",
+        "con-v1-export-conditions_exceptions_negation-1",
+        "con-v1-export-insufficient_information-1",
+        "con-v1-export-direct-2",
+        "con-v1-export-indirect-2",
+        "con-v1-export-similar_compatible-2",
+        "con-v1-export-different_scope-2",
+        "con-v1-export-conditions_exceptions_negation-2",
+        "con-v1-export-insufficient_information-2",
+        "con-v1-anonymous-direct-1",
+        "con-v1-anonymous-indirect-1",
+        "con-v1-anonymous-similar_compatible-1",
+        "con-v1-anonymous-different_scope-1",
+        "con-v1-anonymous-conditions_exceptions_negation-1",
+        "con-v1-anonymous-insufficient_information-1",
+        "con-v1-anonymous-direct-2",
+        "con-v1-anonymous-indirect-2",
+        "con-v1-anonymous-similar_compatible-2",
+        "con-v1-anonymous-different_scope-2",
+        "con-v1-anonymous-conditions_exceptions_negation-2",
+        "con-v1-anonymous-insufficient_information-2",
+        "con-v1-payment-direct-1",
+        "con-v1-payment-indirect-1",
+        "con-v1-payment-similar_compatible-1",
+        "con-v1-payment-different_scope-1",
+        "con-v1-payment-conditions_exceptions_negation-1",
+        "con-v1-payment-insufficient_information-1",
+        "con-v1-payment-direct-2",
+        "con-v1-payment-indirect-2",
+        "con-v1-payment-similar_compatible-2",
+        "con-v1-payment-different_scope-2",
+        "con-v1-payment-conditions_exceptions_negation-2",
+        "con-v1-payment-insufficient_information-2",
+        "con-v1-location-direct-1",
+        "con-v1-location-indirect-1",
+        "con-v1-location-similar_compatible-1",
+        "con-v1-location-different_scope-1",
+        "con-v1-location-conditions_exceptions_negation-1",
+        "con-v1-location-insufficient_information-1",
+        "con-v1-location-direct-2",
+        "con-v1-location-indirect-2",
+        "con-v1-location-similar_compatible-2",
+        "con-v1-location-different_scope-2",
+        "con-v1-location-conditions_exceptions_negation-2",
+        "con-v1-location-insufficient_information-2",
+        "con-v1-sharing-direct-1",
+        "con-v1-sharing-indirect-1",
+        "con-v1-sharing-similar_compatible-1",
+        "con-v1-sharing-different_scope-1",
+        "con-v1-sharing-conditions_exceptions_negation-1",
+        "con-v1-sharing-insufficient_information-1",
+        "con-v1-sharing-direct-2",
+        "con-v1-sharing-indirect-2",
+        "con-v1-sharing-similar_compatible-2",
+        "con-v1-sharing-different_scope-2",
+        "con-v1-sharing-conditions_exceptions_negation-2",
+        "con-v1-sharing-insufficient_information-2",
+        "con-v1-retention-direct-1",
+        "con-v1-retention-indirect-1",
+        "con-v1-retention-similar_compatible-1",
+        "con-v1-retention-different_scope-1",
+        "con-v1-retention-conditions_exceptions_negation-1",
+        "con-v1-retention-insufficient_information-1",
+        "con-v1-retention-direct-2",
+        "con-v1-retention-indirect-2",
+        "con-v1-retention-similar_compatible-2",
+        "con-v1-retention-different_scope-2",
+        "con-v1-retention-conditions_exceptions_negation-2",
+        "con-v1-retention-insufficient_information-2",
+        "con-v1-search-direct-1",
+        "con-v1-search-indirect-1",
+        "con-v1-search-similar_compatible-1",
+        "con-v1-search-different_scope-1",
+        "con-v1-search-conditions_exceptions_negation-1",
+        "con-v1-search-insufficient_information-1",
+        "con-v1-search-direct-2",
+        "con-v1-search-indirect-2",
+        "con-v1-search-similar_compatible-2",
+        "con-v1-search-different_scope-2",
+        "con-v1-search-conditions_exceptions_negation-2",
+        "con-v1-search-insufficient_information-2",
+        "con-v1-session-direct-1",
+        "con-v1-session-indirect-1",
+        "con-v1-session-similar_compatible-1",
+        "con-v1-session-different_scope-1",
+        "con-v1-session-conditions_exceptions_negation-1",
+        "con-v1-session-insufficient_information-1",
+        "con-v1-session-direct-2",
+        "con-v1-session-indirect-2",
+        "con-v1-session-similar_compatible-2",
+        "con-v1-session-different_scope-2",
+        "con-v1-session-conditions_exceptions_negation-2",
+        "con-v1-session-insufficient_information-2",
+        "con-v1-editing-direct-1",
+        "con-v1-editing-indirect-1",
+        "con-v1-editing-similar_compatible-1",
+        "con-v1-editing-different_scope-1",
+        "con-v1-editing-conditions_exceptions_negation-1",
+        "con-v1-editing-insufficient_information-1",
+        "con-v1-editing-direct-2",
+        "con-v1-editing-indirect-2",
+        "con-v1-editing-similar_compatible-2",
+        "con-v1-editing-different_scope-2",
+        "con-v1-editing-conditions_exceptions_negation-2",
+        "con-v1-editing-insufficient_information-2",
+        "con-v1-invite-direct-1",
+        "con-v1-invite-indirect-1",
+        "con-v1-invite-similar_compatible-1",
+        "con-v1-invite-different_scope-1",
+        "con-v1-invite-conditions_exceptions_negation-1",
+        "con-v1-invite-insufficient_information-1",
+        "con-v1-invite-direct-2",
+        "con-v1-invite-indirect-2",
+        "con-v1-invite-similar_compatible-2",
+        "con-v1-invite-different_scope-2",
+        "con-v1-invite-conditions_exceptions_negation-2",
+        "con-v1-invite-insufficient_information-2",
+        "con-v1-tracking-direct-1",
+        "con-v1-tracking-indirect-1",
+        "con-v1-tracking-similar_compatible-1",
+        "con-v1-tracking-different_scope-1",
+        "con-v1-tracking-conditions_exceptions_negation-1",
+        "con-v1-tracking-insufficient_information-1",
+        "con-v1-tracking-direct-2",
+        "con-v1-tracking-indirect-2",
+        "con-v1-tracking-similar_compatible-2",
+        "con-v1-tracking-different_scope-2",
+        "con-v1-tracking-conditions_exceptions_negation-2",
+        "con-v1-tracking-insufficient_information-2"
+      ]
+    },
+    "hybrid": {
+      "TP": null,
+      "FP": null,
+      "TN": null,
+      "FN": null,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "accuracy": null,
+      "confusion_matrix": null,
+      "abstain": 162,
+      "errors": 41,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 28,
+      "binary_coverage": null,
+      "selective_decided_only": null,
+      "groups": null,
+      "latency_ms": null,
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "estimated_usd": null,
+      "experiment_status": "NOT_RUN",
+      "missing_prediction_ids": [
+        "con-v1-google-similar_compatible-1",
+        "con-v1-google-similar_compatible-2",
+        "con-v1-offline-direct-1",
+        "con-v1-offline-similar_compatible-1",
+        "con-v1-offline-direct-2",
+        "con-v1-export-similar_compatible-1",
+        "con-v1-export-similar_compatible-2",
+        "con-v1-anonymous-direct-1",
+        "con-v1-anonymous-similar_compatible-1",
+        "con-v1-anonymous-direct-2",
+        "con-v1-payment-direct-1",
+        "con-v1-payment-direct-2",
+        "con-v1-payment-similar_compatible-2",
+        "con-v1-location-direct-1",
+        "con-v1-location-direct-2",
+        "con-v1-location-similar_compatible-2",
+        "con-v1-sharing-direct-1",
+        "con-v1-sharing-similar_compatible-1",
+        "con-v1-sharing-direct-2",
+        "con-v1-sharing-similar_compatible-2",
+        "con-v1-retention-direct-1",
+        "con-v1-retention-similar_compatible-1",
+        "con-v1-retention-direct-2",
+        "con-v1-retention-similar_compatible-2",
+        "con-v1-retention-conditions_exceptions_negation-2",
+        "con-v1-search-direct-1",
+        "con-v1-search-similar_compatible-1",
+        "con-v1-search-direct-2",
+        "con-v1-session-direct-1",
+        "con-v1-session-similar_compatible-1",
+        "con-v1-session-direct-2",
+        "con-v1-editing-direct-1",
+        "con-v1-editing-similar_compatible-1",
+        "con-v1-editing-direct-2",
+        "con-v1-editing-similar_compatible-2",
+        "con-v1-invite-direct-1",
+        "con-v1-invite-direct-2",
+        "con-v1-invite-similar_compatible-2",
+        "con-v1-tracking-direct-1",
+        "con-v1-tracking-direct-2",
+        "con-v1-tracking-similar_compatible-2"
+      ]
+    }
+  },
+  "dataset_sha256": "94a18db20020bd627a654ea3ea8a75433c4a2557d328d5f1f7bedb636984ca55",
+  "split": "development",
+  "dataset_path": "/Users/ndmaivy/Documents/Mai Vy/KLTN/feedback-requirements/backend/evaluation/datasets/con_v1/contradictions_v1.jsonl",
+  "prediction_cache_sha256": null
+}

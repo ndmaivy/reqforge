@@ -28,13 +28,14 @@ export async function startFeedbackAnalysis(
 
 export async function listAnalysisRuns(
   projectId: string,
-  filters: { analysisType?: AnalysisType; status?: AnalysisStatus } = {},
+  filters: { analysisType?: AnalysisType; status?: AnalysisStatus; requirementId?: string } = {},
   page = 1,
   pageSize = 100,
 ): Promise<ListResponse<AnalysisRunDto>> {
   const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (filters.analysisType) params.set("analysis_type", filters.analysisType);
   if (filters.status) params.set("status", filters.status);
+  if (filters.requirementId) params.set("requirement_id", filters.requirementId);
   return apiRequest<ListResponse<AnalysisRunDto>>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/analysis-runs?${params.toString()}`,
   );

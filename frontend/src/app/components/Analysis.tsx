@@ -1,3 +1,6 @@
+import { Link } from "react-router";
+import { validValidationId, validationRequirementPath, validationSubject } from "../../utils/validationHistory";
+import { ValidationIssueGuidance } from "./ValidationIssueGuidance";
 import { useState, useMemo } from "react";
 import { AlertTriangle, CheckCircle, ArrowRight, Plus, Eye, Check, X, Sparkles, Loader } from "lucide-react";
 import { toast } from "sonner";
@@ -12,6 +15,7 @@ import { Modal } from "./Modal";
 
 
 interface AnalysisProps {
+  projectId: string;
   requirements: Requirement[];
   issues: RequirementIssue[];
   needs: UserNeed[];
@@ -23,7 +27,7 @@ interface AnalysisProps {
   readOnly?: boolean;
 }
 
-export function Analysis({ requirements, issues, needs, feedback, runs, onRunConsistency, onTransitionIssue, onOpenMatchingReview, readOnly = false }: AnalysisProps) {
+export function Analysis({ projectId, requirements, issues, needs, feedback, runs, onRunConsistency, onTransitionIssue, onOpenMatchingReview, readOnly = false }: AnalysisProps) {
   const { tr } = useLanguage();
   const SCOPE_ALL = "All";
   const SCOPE_FEEDBACK = "Feedback Analysis";
@@ -36,8 +40,12 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
   const [activeTab, setActiveTab] = useState<"issues" | "coverage">("issues");
   const [runningConsistency, setRunningConsistency] = useState(false);
   const [dismissTarget, setDismissTarget] = useState<RequirementIssue | null>(null);
+  const [guidanceTarget, setGuidanceTarget] = useState<RequirementIssue | null>(null);
   const [historyTarget, setHistoryTarget] = useState<RequirementIssue | null>(null);
 
+  const issueRequirement = (issue: RequirementIssue) => issue.origin === "consistency" ? issue.relatedRequirementId : issue.requirementId;
+  const issueLink = (issue: RequirementIssue) => validationRequirementPath(projectId, issueRequirement(issue)!, issue.origin === "consistency" ? null : issue.id, issue.origin === "consistency" ? null : issue.sourceAnalysisRunId);
+  const canOpen = (issue: RequirementIssue) => issue.projectId === projectId && validValidationId(issueRequirement(issue));
   const confirmedNeeds = needs.filter((n) => n.status === "Confirmed");
   const coveredNeeds = confirmedNeeds.filter((n) => requirements.some((r) => r.sourceNeedId === n.id && r.status !== "Rejected"));
   const uncoveredNeeds = confirmedNeeds.filter((n) => !requirements.some((r) => r.sourceNeedId === n.id && r.status !== "Rejected"));
@@ -46,7 +54,9 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
   const unlinkedFb = feedback.filter((f) => !f.excluded && !f.userNeedId);
 
   const scopedIssues = useMemo(() => {
-    if (scope === SCOPE_ALL || scope === SCOPE_VALIDATION || scope === SCOPE_CONSISTENCY) return issues;
+    if (scope === SCOPE_ALL) return issues;
+    if (scope === SCOPE_VALIDATION) return issues.filter((i) => i.origin !== "consistency");
+    if (scope === SCOPE_CONSISTENCY) return issues.filter((i) => i.origin === "consistency");
     if (scope === SCOPE_GENERATION) return issues.filter((i) => i.type === "Unsupported Assumption");
     if (scope === SCOPE_NEEDS) return issues.filter((i) => i.type === "Intent Drift");
     return [];
@@ -134,7 +144,7 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
 
         <div className="mb-5 rounded-lg border" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
           <div className="border-b px-4 py-3" style={{ borderColor: "var(--border)" }}><h3 className="text-sm font-semibold">{tr.analysis.runHistory}</h3></div>
-          {runs.length ? <div className="divide-y">{runs.slice(0, 8).map((run) => <div key={run.id} className="grid grid-cols-[1.5fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 text-xs"><span className="font-medium">{analysisTypeLabels[run.analysis_type] ?? run.analysis_type}</span><span className={run.status === "FAILED" ? "text-red-600" : run.status === "COMPLETED" ? "text-emerald-700" : "text-amber-700"}>{analysisStatusLabels[run.status] ?? run.status}</span><span className="truncate text-slate-500">{run.model || "—"}</span><span className="text-right text-slate-500">{new Date(run.created_at).toLocaleString()}{run.analysis_type === "FEEDBACK_ANALYSIS" && <button className="mt-1 block text-blue-800 underline" onClick={() => onOpenMatchingReview?.({ analysisRunId: run.id })}>{tr.matching.openQueue}</button>}</span></div>)}</div> : <p className="px-4 py-6 text-center text-xs text-slate-500">{tr.analysis.noRuns}</p>}
+          {runs.length ? <div className="divide-y">{runs.slice(0, 8).map((run) => <div key={run.id} className="grid grid-cols-[1.5fr_1fr_1fr_1fr] items-center gap-3 px-4 py-3 text-xs"><span className="font-medium">{analysisTypeLabels[run.analysis_type] ?? run.analysis_type}</span><span className={run.status === "FAILED" ? "text-red-600" : run.status === "COMPLETED" ? "text-emerald-700" : "text-amber-700"}>{analysisStatusLabels[run.status] ?? run.status}</span><span className="truncate text-slate-500">{run.model || "—"}</span><span className="text-right text-slate-500">{new Date(run.created_at).toLocaleString()}{validationSubject(run) && <Link className="mt-1 block underline" to={validationRequirementPath(projectId, validationSubject(run)!, null, run.id)}>Xem kết quả Validation</Link>}{run.analysis_type === "FEEDBACK_ANALYSIS" && <button className="mt-1 block text-blue-800 underline" onClick={() => onOpenMatchingReview?.({ analysisRunId: run.id })}>{tr.matching.openQueue}</button>}</span></div>)}</div> : <p className="px-4 py-6 text-center text-xs text-slate-500">{tr.analysis.noRuns}</p>}
         </div>
 
         {/* Scope-specific context banner */}
@@ -256,6 +266,7 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
 
         {activeTab === "issues" ? (
           <div className="rounded-lg border overflow-hidden" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+            {scope === SCOPE_CONSISTENCY && scopedIssues.length === 0 && <p className="p-4 text-sm text-slate-600">Chưa có Consistency Finding. Để thử Dismiss, tạo Requirement chưa có Need/nguồn ngoài hoặc Confirm Need chưa được Requirement phủ, rồi bấm Kiểm tra nhất quán.</p>}
             <table className="w-full">
               <thead>
                 <tr style={{ background: "#F8FAFC", borderBottom: "1px solid var(--border)" }}>
@@ -276,12 +287,12 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
                     <td className="px-4 py-4">
                       <span className="px-2 py-0.5 rounded-md" style={{ background: "#F8FAFC", border: "1px solid var(--border)", fontSize: "11px", color: "#374151" }}>{issue.type}</span>
                     </td>
-                    <td className="px-4 py-4"><span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", fontWeight: 600, color: "#1E3A8A" }}>{issue.requirementId}</span></td>
-                    <td className="px-4 py-4 max-w-xs"><p style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.5 }}>{issue.description}</p></td>
+                    <td className="px-4 py-4">{canOpen(issue) ? <Link to={issueLink(issue)} className="break-all text-xs font-semibold text-blue-800 underline">{issue.requirementId}</Link> : <span className="text-xs">{issue.requirementId}</span>}</td>
+                    <td className="px-4 py-4 max-w-xs">{issue.problematicText && <blockquote className="mb-2 border-l-2 pl-2 text-xs text-slate-500">{issue.problematicText}</blockquote>}<p style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.5 }}>{issue.description}</p></td>
                     <td className="px-4 py-4 max-w-xs">
                       <div className="flex items-start gap-1.5">
                         <ArrowRight size={11} style={{ color: "#059669", marginTop: "2px", flexShrink: 0 }} />
-                        <p style={{ fontSize: "12px", color: "#059669", lineHeight: 1.5 }}>{issue.suggestion}</p>
+                        <p style={{ fontSize: "12px", color: "#059669", lineHeight: 1.5 }}>{issue.suggestion || "Chưa có gợi ý chỉnh sửa cụ thể từ AI."}</p>
                       </div>
                     </td>
                     <td className="px-4 py-4">
@@ -290,6 +301,8 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
                       </span>
                     </td>
                     <td className="px-4 py-4">
+                      {issue.origin !== "consistency" && <button className="mb-2 rounded border px-2 py-1 text-xs" onClick={() => setGuidanceTarget(issue)}>Xem lý do và gợi ý</button>}
+                      {canOpen(issue) && <Link className="mb-2 block rounded border px-2 py-1 text-xs font-semibold text-blue-800" to={issueLink(issue)}>{readOnly ? "Mở Requirement (chỉ đọc)" : "Mở Requirement để chỉnh sửa"}</Link>}
                       {issue.origin === "consistency" && <button className="rounded border px-2 py-1 text-xs" onClick={() => setHistoryTarget(issue)}>Chi tiết / lịch sử</button>}
                       {!readOnly && issue.status === "Open" && (
                         <div className="flex items-center gap-1">
@@ -408,9 +421,9 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="px-2 py-1 rounded-md" style={{ background: "#FFF7ED", color: "#C2410C", fontSize: "11px", fontWeight: 600 }}>Unsupported</span>
-                      <button className="px-3 py-1.5 rounded-md border hover:bg-gray-50 transition-colors" style={{ borderColor: "var(--border)", fontSize: "12px", color: "#64748B" }}>
+                      <Link to={validationRequirementPath(projectId, req.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-gray-50">
                         <Eye size={12} className="inline mr-1" />Review
-                      </button>
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -418,7 +431,8 @@ export function Analysis({ requirements, issues, needs, feedback, runs, onRunCon
             </div>
           </div>
         )}
-        {dismissTarget && <FindingDismissDialog description={dismissTarget.description} onClose={() => setDismissTarget(null)} onConfirm={async reason => {
+        {guidanceTarget && <Modal title="Hướng dẫn xem xét Validation Issue" onClose={() => setGuidanceTarget(null)} width="780px"><div className="space-y-3 p-5"><p>Mức độ: {guidanceTarget.severity}</p><ValidationIssueGuidance issue={{ problematicText: guidanceTarget.problematicText ?? null, reason: guidanceTarget.description, severity: guidanceTarget.severity, suggestion: guidanceTarget.suggestion || null, suggestedChange: guidanceTarget.suggestedChange ?? null, suggestedRequirement: guidanceTarget.suggestedRequirement ?? null }} />{canOpen(guidanceTarget) && <Link className="inline-block rounded bg-blue-900 px-3 py-2 text-sm text-white" to={issueLink(guidanceTarget)}>{readOnly ? "Mở Requirement (chỉ đọc)" : "Mở Requirement để chỉnh sửa"}</Link>}</div></Modal>}
+      {dismissTarget && <FindingDismissDialog description={dismissTarget.description} onClose={() => setDismissTarget(null)} onConfirm={async reason => {
           await onTransitionIssue(dismissTarget, "dismiss", reason);
           toast.success("Đã lưu lý do bỏ qua cảnh báo");
         }} />}

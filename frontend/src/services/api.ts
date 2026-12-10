@@ -175,3 +175,24 @@ export function getErrorMessage(error: unknown, fallback: string): string {
   }
   return message || fallback;
 }
+
+// Binary source routes remain JWT-authenticated; no token is put into a URL.
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  let response: Response;
+  try { response = await fetch(`${API_BASE_URL}${path}`, { headers, signal, cache: "no-store" }); }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError("Không thể tải tài liệu nguồn.", "NETWORK_ERROR", null);
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as ErrorResponse | null;
+    if (response.status === 401) {
+      clearAccessToken(); window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    throw new ApiError(body?.error?.message ?? "Không thể mở tài liệu nguồn.", body?.error?.code ?? "HTTP_ERROR", response.status, body?.error?.details);
+  }
+  return response.blob();
+}

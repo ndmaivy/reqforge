@@ -64,9 +64,9 @@ export async function createFeedback(
   return response.data;
 }
 
-export async function previewFeedbackImport(projectId: string, file: File) {
+export async function previewFeedbackImport(projectId: string, file: File, pdfOcr = false) {
   const body = new FormData(); body.append("file", file);
-  return (await apiRequest<DataResponse<ImportPreviewDto>>(`${projectFeedbackPath(projectId)}/import/preview`, { method: "POST", body })).data;
+  return (await apiRequest<DataResponse<ImportPreviewDto>>(`${projectFeedbackPath(projectId)}/import/preview${pdfOcr ? "?pdf_ocr=true" : ""}`, { method: "POST", body })).data;
 }
 export async function confirmFeedbackImport(projectId: string, payload: ImportConfirmationRequest) {
   return (await apiRequest<DataResponse<FeedbackImportResult>>(`${projectFeedbackPath(projectId)}/import/confirm`, { method: "POST", body: JSON.stringify(payload) })).data;

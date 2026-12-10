@@ -48,6 +48,10 @@ class RequirementService:
 
     def create(self, project_id: UUID, payload: RequirementCreate, user_id: UUID) -> Requirement:
         self.projects.get(project_id, user_id, ProjectRole.EDITOR)
+        from app.modules.documents.service import DocumentService
+
+        if payload.source_document_id:
+            DocumentService(self.session).get(project_id, payload.source_document_id, user_id)
         requirement = self.create_candidate(
             project_id=project_id,
             title=payload.title,
@@ -57,10 +61,18 @@ class RequirementService:
             generated_by=GeneratedByType.HUMAN,
             confidence=None,
             source_type=payload.source_type,
-            source_reference=payload.source_reference,
+            source_reference=(
+                f"DOC:{payload.source_document_id}"
+                if payload.source_document_id
+                else payload.source_reference
+            ),
             additional_context=payload.additional_context,
             actor_id=user_id,
         )
+        if payload.source_document_id:
+            DocumentService(self.session).attach_requirement(
+                project_id, requirement, payload.source_document_id, user_id
+            )
         self.session.commit()
         self.session.refresh(requirement)
         return requirement
@@ -195,8 +207,18 @@ class RequirementService:
         versions.ensure_consistent(requirement, getattr(requirement, "_version_head", None), before)
         versions.check_precondition(requirement, if_match, required=True)
         changes = payload.model_dump(exclude_unset=True)
+        document_id = changes.pop("source_document_id", None)
+        if document_id:
+            from app.modules.documents.service import DocumentService
+
+            DocumentService(self.session).get(project_id, document_id, user_id)
+            changes["source_reference"] = f"DOC:{document_id}"
         changed = [key for key, value in changes.items() if getattr(requirement, key) != value]
         if not changed:
+            if document_id:
+                DocumentService(self.session).attach_requirement(
+                    project_id, requirement, document_id, user_id
+                )
             self.session.commit()
             return requirement
         versions.capture_legacy(self.session, requirement, user_id)
@@ -210,6 +232,10 @@ class RequirementService:
             initiated_by=user_id,
             changed_fields=sorted(changed),
         )
+        if document_id:
+            DocumentService(self.session).attach_requirement(
+                project_id, requirement, document_id, user_id
+            )
         requirement.updated_at = datetime.now(UTC)
         self.session.commit()
         self.session.refresh(requirement)

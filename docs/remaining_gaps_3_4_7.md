@@ -1,5 +1,10 @@
 # ReqForge Gaps 3 4 7 và giải thích các thuật toán hiện tại
 
+Audit bổ sung và bài tái hiện an toàn: [Gap3/4/7 Manual recheck](gap347_manual_recheck.md).
+Đã nối editor metadata cho NEW, bổ sung unused-history guard riêng cho metadata và
+tách scope Consistency/Validation. HIGH được kiểm thử bằng provider fixture TEST qua
+Validation pipeline; không nâng severity của stub chung hoặc ghi DB Manual trực tiếp.
+
 Gap 3 lưu quyết định dismiss có lý do; Gap 4 bổ sung metadata nguồn có cấu trúc; Gap 7 bắt buộc lý do khi phê duyệt với High Issues đang mở. Migration `20261123_0017` kế thừa `20261118_0016`, chỉ thêm các cột nullable và một index. Không backfill hoặc sửa lịch sử cũ. Môi trường Manual revision 0016 phải được nâng cấp theo quy trình được duyệt trước khi kiểm thử đầy đủ các chức năng mới; lượt triển khai này không nâng cấp hoặc restart Manual.
 
 ## Gap 3 Dismiss Consistency Finding

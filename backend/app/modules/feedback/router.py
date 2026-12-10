@@ -16,6 +16,7 @@ from app.db.models.enums import FeedbackStatus
 from app.modules.feedback.conflict_reviews import ConflictResolution, ConflictReviewService
 from app.modules.feedback.contradictions import ContradictionResponse, ContradictionService
 from app.modules.feedback.exclusions import ExcludedFeedbackResponse, ExcludedFeedbackService
+from app.modules.feedback.hybrid_detection import DetectionRequest, HybridDetectionService
 from app.modules.feedback.import_batches import ImportBatchService
 from app.modules.feedback.import_preview import (
     ImportConfirmation,
@@ -81,11 +82,14 @@ def preview_conflict(
     project_id: UUID,
     feedback_a_id: UUID,
     feedback_b_id: UUID,
+    request: Request,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
     return DataResponse(
-        data=ConflictReviewService(session).inspect(
+        data=ConflictReviewService(
+            session, request.app.state.settings.contradiction_llm_enabled
+        ).inspect(
             project_id,
             feedback_a_id,
             feedback_b_id,
@@ -125,10 +129,50 @@ def conflict_review_history(
 def resolve_conflict(
     project_id: UUID,
     payload: ConflictResolution,
+    request: Request,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
-    return DataResponse(data=ConflictReviewService(session).resolve(project_id, payload, user.id))
+    return DataResponse(
+        data=ConflictReviewService(
+            session, request.app.state.settings.contradiction_llm_enabled
+        ).resolve(project_id, payload, user.id)
+    )
+
+
+@project_router.post("/contradiction-detections", response_model=DataResponse[dict])
+async def detect_contradictions(
+    project_id: UUID,
+    payload: DetectionRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    request.app.state.rate_limiter.check(f"contradiction:{user.id}:{project_id}", 5, 60)
+    return DataResponse(
+        data=await HybridDetectionService(
+            session,
+            request.app.state.settings,
+            request.app.state.ai_client,
+        ).detect(project_id, user.id, payload)
+    )
+
+
+@project_router.get("/contradiction-detections/{run_id}", response_model=DataResponse[dict])
+def get_detection_run(
+    project_id: UUID,
+    run_id: UUID,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    return DataResponse(
+        data=HybridDetectionService(
+            session,
+            request.app.state.settings,
+            request.app.state.ai_client,
+        ).get(project_id, run_id, user.id)
+    )
 
 
 @project_router.get(
@@ -138,16 +182,25 @@ def resolve_conflict(
 )
 def potential_contradictions(
     project_id: UUID,
+    request: Request,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> ContradictionResponse:
-    return ContradictionService(session).list(project_id, current_user.id, page, page_size)
+    settings = request.app.state.settings
+    return ContradictionService(
+        session,
+        settings.contradiction_llm_enabled,
+        settings.llm_provider != "stub",
+    ).list(project_id, current_user.id, page, page_size)
 
 
 def _single_feedback_response(session: Session, feedback) -> FeedbackResponse:
     response = FeedbackResponse.model_validate(feedback)
+    (response.source_metadata_editable, response.source_metadata_edit_block_reason) = (
+        FeedbackService(session).source_metadata_edit_state(feedback)
+    )
     response.origin = FeedbackOriginResponse.model_validate(
         FeedbackService(session).describe_origin(feedback)
     )
@@ -181,6 +234,7 @@ def preview_import(
     project_id: UUID,
     file: UploadFile,
     request: Request,
+    pdf_ocr: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -197,6 +251,7 @@ def preview_import(
                 current_user.id,
                 file.filename,
                 content,
+                pdf_ocr=pdf_ocr,
             )
         )
     finally:

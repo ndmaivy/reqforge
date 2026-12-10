@@ -6,8 +6,9 @@ import { ApiError } from "../../services/api";
 import { useLanguage } from "../i18n/LanguageContext";
 import { Modal } from "./Modal";
 
-export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImported, onOpenBatch }: {
-  onPreview: (file: File) => Promise<ImportPreviewDto>;
+export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImported, onOpenBatch, onCancel }: {
+  onCancel?: (id: string) => Promise<void>;
+  onPreview: (file: File, pdfOcr?: boolean) => Promise<ImportPreviewDto>;
   onConfirm: (request: ImportConfirmationRequest) => Promise<FeedbackImportResult>;
   onClose: () => void; onImported: (result: FeedbackImportResult) => void;
   onOpenBatch: (id: string) => void;
@@ -15,11 +16,12 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
   const { tr, lang } = useLanguage(), t = tr.fileImport;
   const [file, setFile] = useState<File>(), [preview, setPreview] = useState<ImportPreviewDto>();
   const [draft, setDraft] = useState<Array<{ id: string; content: string; selected: boolean }>>([]);
+  const [pdfOcr, setPdfOcr] = useState(false);
   const [busy, setBusy] = useState<"parse" | "save">(), [error, setError] = useState<string>();
   const [saved, setSaved] = useState<FeedbackImportResult>();
   const alive = useRef(true), inFlight = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const message = (error: unknown) => {
+  const message = (error: unknown, phase: "parse" | "save" = "parse") => {
     if (!(error instanceof ApiError)) return t.error;
     if (error.status === 403) return t.forbidden;
     if (error.status === 404) return t.unavailable;
@@ -27,8 +29,16 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
     if (error.status === 409) return t.conflict;
     if (error.status === 413) return t.limit;
     if (error.status === 429) return t.busy;
+    if (error.code === "IMPORT_PREVIEW_INVALID") return t.previewInvalid;
+    if (error.status === 422 && phase === "save") return t.confirmInvalid;
     const reason = (error.details as { reason?: string })?.reason;
     if (reason === "PDF_OCR_REQUIRED") return t.ocr;
+    if (reason === "OCR_UNAVAILABLE") return t.ocrUnavailable;
+    if (reason === "OCR_LANGUAGES") return t.ocrLanguages;
+    if (reason === "OCR_DISABLED") return t.ocrDisabled;
+    if (reason === "OCR_TIMEOUT") return t.ocrTimeout;
+    if (reason === "OCR_FAILED") return t.ocrFailed;
+    if (reason === "OCR_NO_TEXT") return t.noText;
     if (reason === "PDF_ENCRYPTED") return t.encrypted;
     if (reason === "ACTIVE_CONTENT") return t.active;
     if (["NO_FEEDBACK", "PDF_NO_TEXT"].includes(reason ?? "")) return t.noText;
@@ -36,7 +46,7 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
     return error.status === 422 ? t.invalidFile : t.error;
   };
   const warning = (code: string) => code in t.warn ? t.warn[code as keyof typeof t.warn]
-    : code.startsWith("PDF_COLUMNS_PAGE_") ? t.columnsPage(code.split("_").at(-1) ?? "") : code.startsWith("PDF_OCR_PAGE_") || code.startsWith("PDF_EMPTY_PAGE_") ? t.skippedPage(code.split("_").at(-1) ?? "") : t.genericWarning;
+    : code.startsWith("PDF_COLUMNS_PAGE_") ? t.columnsPage(code.split("_").at(-1) ?? "") : code.startsWith("PDF_OCR_EMPTY_PAGE_") || code.startsWith("PDF_OCR_PAGE_") || code.startsWith("PDF_EMPTY_PAGE_") ? t.skippedPage(code.split("_").at(-1) ?? "") : t.genericWarning;
   const location = (value: FeedbackSourceLocation) => [value.format, ...(["page", "paragraph", "table", "row", "column", "sheet"] as const).filter((key) => value[key] != null).map((key) => `${t[key]} ${value[key]}`)].join(" · ");
   const globalWarningCodes = new Set(["PDF_BOUNDARIES_REVIEW", "PDF_READING_ORDER_REVIEW", "PDF_COLUMNS_REVIEW", "PDF_TABLE_REVIEW", "DOCX_BOUNDARIES_REVIEW", "PDF_PARAGRAPHS_REVIEW"]);
   const sharedWarnings = [...new Set([...(preview?.warnings ?? []), ...(preview?.rows.flatMap((row) => row.warnings.filter((code) => globalWarningCodes.has(code))) ?? [])])].filter((code, _index, all) => code !== "PDF_COLUMNS_REVIEW" || !all.some((value) => value.startsWith("PDF_COLUMNS_PAGE_")));
@@ -46,7 +56,7 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
     if (!file || inFlight.current) return;
     inFlight.current = true; setBusy("parse"); setError(undefined);
     try {
-      const result = await onPreview(file);
+      const result = await onPreview(file, pdfOcr && /\.pdf$/i.test(file.name));
       if (!alive.current) return;
       setPreview(result); setDraft(result.rows.map((row) => ({ id: row.id, content: row.fields.content, selected: row.selected })));
     } catch (error) { if (alive.current) setError(message(error)); }
@@ -60,19 +70,33 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
     try {
       const result = await onConfirm(payload);
       if (alive.current) { setSaved(result); onImported(result); }
-    } catch (error) { if (alive.current) setError(message(error)); }
+    } catch (error) { if (alive.current) setError(message(error, "save")); }
     finally { inFlight.current = false; if (alive.current) setBusy(undefined); }
   };
-  return <Modal title={t.title} onClose={() => { if (!busy) onClose(); }} width="1000px" bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
+  const close = async () => {
+    if (busy) return;
+    if (preview?.document_id && !saved && onCancel) {
+      setBusy("save");
+      try { await onCancel(preview.document_id); }
+      catch (err) { setError(message(err)); setBusy(undefined); return; }
+      setBusy(undefined);
+    }
+    onClose();
+  };
+  return <Modal title={t.title} onClose={() => void close()} width="1000px" bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
     <section data-import-preview className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-2 border-b border-slate-100 px-4 py-3 sm:px-5">
         {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-800">{error}</p>}
         {!preview && !saved && <>
           <label className="block text-sm font-medium">{t.select}<input type="file" accept=".csv,.xlsx,.docx,.pdf" disabled={!!busy} className="mt-2 block w-full text-sm" onChange={(event) => {
-            const value = event.target.files?.[0]; setError(undefined);
+            const value = event.target.files?.[0]; setError(undefined); setPdfOcr(false);
             if (value && !/\.(csv|xlsx|docx|pdf)$/i.test(value.name)) { setFile(undefined); setError(t.format); return; }
             setFile(value);
           }} /></label>
+          {file && /\.pdf$/i.test(file.name) && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={pdfOcr} disabled={!!busy} onChange={(event) => setPdfOcr(event.target.checked)} />
+            {t.ocrOptIn}
+          </label>}
           <button className={feedbackPrimary} disabled={!file || !!busy} onClick={() => void parse()}>{t.extract}</button>
         </>}
         {preview && !saved && <>
@@ -108,7 +132,7 @@ export function FeedbackImportPreview({ onPreview, onConfirm, onClose, onImporte
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm" aria-live="polite">{preview && !saved && <><p className="font-semibold">{t.selected(selected.length)}</p>{!valid && <p className="mt-1 text-xs text-amber-800">{selected.length ? t.invalid : t.empty}</p>}</>}</div>
           <div className="ml-auto flex items-center gap-2">
-            <button className={feedbackAction} disabled={!!busy} onClick={onClose}>{saved ? tr.common.close : tr.common.cancel}</button>
+            <button className={feedbackAction} disabled={!!busy} onClick={() => void close()}>{saved ? tr.common.close : tr.common.cancel}</button>
             {preview && !saved && <button className={feedbackPrimary} disabled={!valid || !!busy} onClick={() => void confirm()}>{t.confirm}</button>}
           </div>
         </div>

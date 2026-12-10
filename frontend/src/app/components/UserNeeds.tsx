@@ -1,3 +1,4 @@
+import { SourceEvidence } from "./SourceEvidence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Sparkles, CheckCircle, XCircle, Edit3, X, MessageSquare, ChevronDown, FileText, Loader, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
@@ -217,6 +218,7 @@ function NeedDetail({ need, detail, detailLoading, detailError, actionBusy, requ
             </div>
           )}
         </div>
+        <SourceEvidence projectId={projectId} subject={{ need_id: need.id }} />
         <ReviewHistory
           projectId={projectId}
           subjectId={need.id}

@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-08",
+  "revision": "20261208_0019",
+  "parent_revision": "20261130_0018",
+  "migration": "PASS",
+  "alembic_model_drift": "PASS",
+  "runs": {
+    "backend-final": {
+      "passed": 705,
+      "failed": 0,
+      "skipped": 85,
+      "junit": "/private/tmp/reqforge-sources-20261208/backend-final.xml"
+    },
+    "source-trace-final": {
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "junit": "/private/tmp/reqforge-sources-20261208/source-trace-final.xml"
+    },
+    "postgres-final": {
+      "passed": 388,
+      "failed": 0,
+      "skipped": 1,
+      "junit": "/private/tmp/reqforge-sources-20261208/postgres-final.xml"
+    },
+    "postgres-source-final": {
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "junit": "/private/tmp/reqforge-sources-20261208/postgres-source-final.xml"
+    },
+    "postgres-hardening": {
+      "passed": 40,
+      "failed": 0,
+      "skipped": 0,
+      "junit": "/private/tmp/reqforge-sources-20261208/postgres-hardening.xml"
+    },
+    "integrity": {
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "junit": "/private/tmp/reqforge-sources-20261208/integrity.xml"
+    }
+  },
+  "frontend": {
+    "passed": 255,
+    "failed": 0,
+    "typecheck": "PASS",
+    "production_build": "PASS"
+  },
+  "ruff": "PASS",
+  "git_diff_check": "PASS",
+  "ocr_real": {
+    "engine": "Tesseract 5.5.0",
+    "samples": [
+      "04_scan_ocr.pdf",
+      "06_scan_vi.pdf"
+    ],
+    "candidates_per_sample": 2,
+    "trusted_tsv_anchors_per_sample": 2,
+    "selected_by_default": 0,
+    "network": "disabled",
+    "database_access": false
+  },
+  "manual": {
+    "frontend": "http://127.0.0.1:5183/login",
+    "backend": "http://127.0.0.1:18009",
+    "postgres_host": "127.0.0.1",
+    "postgres_port": 55453,
+    "database": "reqforge_sources_manual_test",
+    "provider": "StubAIClient",
+    "health": "PASS",
+    "readiness": "PASS",
+    "cors": "PASS",
+    "frontend_binding": "PASS",
+    "business_counts_zero": true,
+    "browser_e2e": "NOT_RUN"
+  },
+  "safety": {
+    "old_manual_migrations": false,
+    "production_access": false,
+    "paid_llm_calls": false,
+    "commit_push_deploy": false
+  },
+  "coverage_percent": 91.65,
+  "counts_note": "Runs overlap; additional new tests were run separately after full collection. Do not sum as unique tests."
+}

@@ -1,0 +1,363 @@
+{
+  "postgres-final": {
+    "collected": 140,
+    "passed": 139,
+    "failures": 0,
+    "errors": 0,
+    "skipped": [
+      {
+        "id": "tests.api.test_excluded_feedback.test_corrupt_snapshot_reports_conflict_without_repairing_history",
+        "reason": "Corruption injection uses SQLite; PostgreSQL correctly forbids event UPDATE"
+      }
+    ],
+    "deselected": 0,
+    "timeout_failures": 0
+  },
+  "backend-final": {
+    "collected": 755,
+    "passed": 673,
+    "failures": 0,
+    "errors": 0,
+    "skipped": [
+      {
+        "id": "tests.integration.test_analysis_duplicates_postgres.test_two_concurrent_enqueues_publish_only_one_run[False-feedback]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_analysis_duplicates_postgres.test_two_concurrent_enqueues_publish_only_one_run[False-generation]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_analysis_duplicates_postgres.test_two_concurrent_enqueues_publish_only_one_run[True-feedback]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_analysis_duplicates_postgres.test_two_concurrent_enqueues_publish_only_one_run[True-generation]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_two_ba_decisions_are_serial_atomic_and_rollback_preserves_retry[False]",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_two_ba_decisions_are_serial_atomic_and_rollback_preserves_retry[True]",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_exclusion_gate_blocks_enqueue_then_selected_excluded_feedback_is_rejected",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_pending_ai_reservation_blocks_exclusion_without_partial_decision",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_running_validation_blocks_exclusion_until_snapshot_is_committed",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_postgres_append_only_decisions_exclusions_and_feedback_fk",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_conflict_reviews_postgres.test_postgres_rejects_inconsistent_pair_reason_and_exclusion_provenance",
+        "reason": "Requires disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_document_import_postgres.test_two_confirmations_serialize_on_project_and_one_batch_survives_rollback[False]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_document_import_postgres.test_two_confirmations_serialize_on_project_and_one_batch_survives_rollback[True]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_document_import_postgres.test_postgres_preview_unique_and_source_snapshot_immutable_guards",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_hybrid_detection_postgres.test_overlapping_idempotency_and_project_reservation_release_locks_before_provider",
+        "reason": "Requires pinned disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_parallel_undos_fail_fast_and_rollback_preserves_retry[False]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_parallel_undos_fail_fast_and_rollback_preserves_retry[True]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_analysis_reservation_blocks_undo_before_feedback_lock_wait",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_undo_gates_new_analysis_until_commit_or_rollback[False]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_undo_gates_new_analysis_until_commit_or_rollback[True]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_import_undo_postgres.test_import_origin_trigger_and_cross_project_fk",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_resolution_is_serial_atomic_and_only_one_reviewer_wins[LINK_EXISTING-False-BA checked the evidence.]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_resolution_is_serial_atomic_and_only_one_reviewer_wins[NO_NEED-False-BA checked the evidence.]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_resolution_is_serial_atomic_and_only_one_reviewer_wins[LINK_EXISTING-True-BA checked the evidence.]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_resolution_is_serial_atomic_and_only_one_reviewer_wins[LINK_EXISTING-False-None]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_resolution_is_serial_atomic_and_only_one_reviewer_wins[LINK_EXISTING-True-None]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_parallel_analysis_frozen_empty_pool_does_not_create_two_new_needs",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_need_edited_during_provider_call_does_not_receive_stale_automatic_link",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_postgres_rejects_snapshot_update_delete_and_second_resolution",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_matching_postgres.test_project_archived_during_ai_call_cannot_publish_matching_artifacts",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_pre_e2e_postgres.test_metadata_transaction_gates_new_analysis_and_rolls_back_atomically[False]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_pre_e2e_postgres.test_metadata_transaction_gates_new_analysis_and_rolls_back_atomically[True]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_pre_e2e_postgres.test_analysis_reservation_rejects_metadata_without_partial_update_or_deadlock",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_pre_e2e_postgres.test_hybrid_commit_failure_never_publishes_partial_results_or_ba_actions[1]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_pre_e2e_postgres.test_hybrid_commit_failure_never_publishes_partial_results_or_ba_actions[2]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_remaining_gaps_postgres.test_human_decisions_block_reload_and_preserve_only_committed_reason[False-finding]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_remaining_gaps_postgres.test_human_decisions_block_reload_and_preserve_only_committed_reason[False-approval]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_remaining_gaps_postgres.test_human_decisions_block_reload_and_preserve_only_committed_reason[True-finding]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_remaining_gaps_postgres.test_human_decisions_block_reload_and_preserve_only_committed_reason[True-approval]",
+        "reason": "Requires guarded disposable PostgreSQL"
+      },
+      {
+        "id": "tests.integration.test_requirement_versions_postgres.test_two_editors_block_then_recheck_version_and_rollback_atomically[False-False]",
+        "reason": "Requires authenticated disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_requirement_versions_postgres.test_two_editors_block_then_recheck_version_and_rollback_atomically[False-True]",
+        "reason": "Requires authenticated disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_requirement_versions_postgres.test_two_editors_block_then_recheck_version_and_rollback_atomically[True-False]",
+        "reason": "Requires authenticated disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_requirement_versions_postgres.test_two_editors_block_then_recheck_version_and_rollback_atomically[True-True]",
+        "reason": "Requires authenticated disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_requirement_versions_postgres.test_postgres_trigger_and_composite_scope_fk",
+        "reason": "Requires authenticated disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_decision_integrity_postgres.test_postgres_rejects_event_mutation_and_provenance_deletion",
+        "reason": "Set REVIEW_DECISION_INTEGRITY_TEST_DATABASE_URL to run migrated PostgreSQL integrity checks"
+      },
+      {
+        "id": "tests.integration.test_review_decision_integrity_postgres.test_postgres_project_delete_cannot_cascade_review_history",
+        "reason": "Set REVIEW_DECISION_INTEGRITY_TEST_DATABASE_URL to run migrated PostgreSQL integrity checks"
+      },
+      {
+        "id": "tests.integration.test_review_decision_integrity_postgres.test_postgres_user_delete_cannot_null_reviewer_snapshot",
+        "reason": "Set REVIEW_DECISION_INTEGRITY_TEST_DATABASE_URL to run migrated PostgreSQL integrity checks"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-confirm-confirm-False-False-CONFLICT-CONFIRMED-decisions0]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-confirm-reject-False-False-CONFLICT-CONFIRMED-decisions1]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-reject-confirm-False-False-CONFLICT-REJECTED-decisions2]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-reject-reject-False-False-CONFLICT-REJECTED-decisions3]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-confirm-edit-False-False-CONFLICT-CONFIRMED-decisions4]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-edit-confirm-False-False-COMMITTED-CONFIRMED-decisions5]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-approve-approve-False-False-CONFLICT-APPROVED-decisions6]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-approve-reject-False-False-CONFLICT-APPROVED-decisions7]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-reject-approve-False-False-CONFLICT-REJECTED-decisions8]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-reject-reject-False-False-CONFLICT-REJECTED-decisions9]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-approve-edit-False-False-CONFLICT-APPROVED-decisions10]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-edit-approve-False-False-CONFLICT-NEEDS_REVIEW-decisions11]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-reopen-reopen-True-False-CONFLICT-NEEDS_REVIEW-decisions12]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-reopen-approve-True-False-CONFLICT-NEEDS_REVIEW-decisions13]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-approve-reopen-False-False-COMMITTED-NEEDS_REVIEW-decisions14]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-reopen-reject-True-False-COMMITTED-REJECTED-decisions15]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[need-confirm-reject-False-True-COMMITTED-REJECTED-decisions16]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-approve-approve-False-True-COMMITTED-APPROVED-decisions17]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_review_transitions_postgres.test_two_reviewers_serialize_and_reload_after_wait[requirement-edit-approve-False-True-COMMITTED-APPROVED-decisions18]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_validation_locking_postgres.test_two_postgres_sessions_serialize_edit_and_approve[edit]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_validation_locking_postgres.test_two_postgres_sessions_serialize_edit_and_approve[approve]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_validation_locking_postgres.test_validation_publication_waits_for_approval_and_preserves_decision_run",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_two_owners_atomic_claim_and_independent_runs_can_execute_in_parallel",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[feedback-after_claim]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[feedback-after_response]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[feedback-after_commit]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[generation-after_claim]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[generation-after_response]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_process_crash_and_restart_keep_one_committed_result[generation-after_commit]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_old_owner_cannot_commit_after_new_owner_claims[feedback]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_old_owner_cannot_commit_after_new_owner_claims[generation]",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_background_heartbeat_keeps_long_healthy_validation_owned",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_periodic_recovery_finds_job_not_stale_at_startup",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_lost_heartbeat_cancels_provider_and_worker_can_dispatch_again",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      },
+      {
+        "id": "tests.integration.test_worker_leases_postgres.test_recovery_skips_locked_run_and_recovers_it_on_next_sweep",
+        "reason": "Requires guarded disposable PostgreSQL API TEST"
+      }
+    ],
+    "deselected": 0,
+    "timeout_failures": 0
+  },
+  "offline": {
+    "collected": 106,
+    "passed": 106,
+    "failures": 0,
+    "errors": 0,
+    "skipped": [],
+    "deselected": 0,
+    "timeout_failures": 0
+  }
+}

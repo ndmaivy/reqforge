@@ -1,0 +1,1877 @@
+{
+  "rule_version": "feedback_opposition_vi_en_v1",
+  "dataset_versions": [
+    "con_eval_v1"
+  ],
+  "models": [],
+  "implementation_sha256": {
+    "app/modules/feedback/contradictions.py": "0a6be8f55e3fcbfedc6832e1629f1d354085db72d9aa10435a436f7bcd12be40",
+    "app/modules/feedback/contradiction_candidates.py": "3c5664461bb7f6728ff8974981c3ee8689a3661c2c1e05b6f1403061afdb4099",
+    "app/modules/feedback/hybrid_detection.py": "5907849545e4614454292e8ff81e9595668ae962ce3c98caa3cfa556c258d8e9",
+    "app/ai/contradictions.py": "70742c2dd44b53361eb2a2c2c6ab179de10dd700a8735587139686f01dcb120f",
+    "app/ai/client.py": "73c8e189a5b0c3c25f1c643e144684924d78499b1eeae2c42c51a8d598c604d8",
+    "evaluation/contradictions.py": "f8c509a3385e6a9e350567f96abf9582f780d93a6366bc58d7e64d9e7c6daaec",
+    "evaluation/accounting.py": "52b45a478bb66ed1caab66817818b67c1d58a9a200e36a545273474d71145337",
+    "evaluation/experiments.py": "c1121c16204d17c609aec07a474e892a78761ec0caab8332e25d35efaf918f91",
+    "evaluation/retrieval_audit.py": "7547b16f9cb9dcb4a46e80862189ae0157bb2d89102e0c6ab2b20d9712d99129",
+    "evaluation/review_pack.py": "0bd4b9c9ae8befa683c475c6d5c0dcf7eab5c9c074ea6bd2d3aa802d3ec4e5d6"
+  },
+  "provisional_not_ground_truth": true,
+  "samples": 168,
+  "evaluation_ids": [
+    "con-v1-google-direct-1",
+    "con-v1-google-indirect-1",
+    "con-v1-google-similar_compatible-1",
+    "con-v1-google-different_scope-1",
+    "con-v1-google-conditions_exceptions_negation-1",
+    "con-v1-google-insufficient_information-1",
+    "con-v1-google-direct-2",
+    "con-v1-google-indirect-2",
+    "con-v1-google-similar_compatible-2",
+    "con-v1-google-different_scope-2",
+    "con-v1-google-conditions_exceptions_negation-2",
+    "con-v1-google-insufficient_information-2",
+    "con-v1-notification-direct-1",
+    "con-v1-notification-indirect-1",
+    "con-v1-notification-similar_compatible-1",
+    "con-v1-notification-different_scope-1",
+    "con-v1-notification-conditions_exceptions_negation-1",
+    "con-v1-notification-insufficient_information-1",
+    "con-v1-notification-direct-2",
+    "con-v1-notification-indirect-2",
+    "con-v1-notification-similar_compatible-2",
+    "con-v1-notification-different_scope-2",
+    "con-v1-notification-conditions_exceptions_negation-2",
+    "con-v1-notification-insufficient_information-2",
+    "con-v1-offline-direct-1",
+    "con-v1-offline-indirect-1",
+    "con-v1-offline-similar_compatible-1",
+    "con-v1-offline-different_scope-1",
+    "con-v1-offline-conditions_exceptions_negation-1",
+    "con-v1-offline-insufficient_information-1",
+    "con-v1-offline-direct-2",
+    "con-v1-offline-indirect-2",
+    "con-v1-offline-similar_compatible-2",
+    "con-v1-offline-different_scope-2",
+    "con-v1-offline-conditions_exceptions_negation-2",
+    "con-v1-offline-insufficient_information-2",
+    "con-v1-export-direct-1",
+    "con-v1-export-indirect-1",
+    "con-v1-export-similar_compatible-1",
+    "con-v1-export-different_scope-1",
+    "con-v1-export-conditions_exceptions_negation-1",
+    "con-v1-export-insufficient_information-1",
+    "con-v1-export-direct-2",
+    "con-v1-export-indirect-2",
+    "con-v1-export-similar_compatible-2",
+    "con-v1-export-different_scope-2",
+    "con-v1-export-conditions_exceptions_negation-2",
+    "con-v1-export-insufficient_information-2",
+    "con-v1-anonymous-direct-1",
+    "con-v1-anonymous-indirect-1",
+    "con-v1-anonymous-similar_compatible-1",
+    "con-v1-anonymous-different_scope-1",
+    "con-v1-anonymous-conditions_exceptions_negation-1",
+    "con-v1-anonymous-insufficient_information-1",
+    "con-v1-anonymous-direct-2",
+    "con-v1-anonymous-indirect-2",
+    "con-v1-anonymous-similar_compatible-2",
+    "con-v1-anonymous-different_scope-2",
+    "con-v1-anonymous-conditions_exceptions_negation-2",
+    "con-v1-anonymous-insufficient_information-2",
+    "con-v1-payment-direct-1",
+    "con-v1-payment-indirect-1",
+    "con-v1-payment-similar_compatible-1",
+    "con-v1-payment-different_scope-1",
+    "con-v1-payment-conditions_exceptions_negation-1",
+    "con-v1-payment-insufficient_information-1",
+    "con-v1-payment-direct-2",
+    "con-v1-payment-indirect-2",
+    "con-v1-payment-similar_compatible-2",
+    "con-v1-payment-different_scope-2",
+    "con-v1-payment-conditions_exceptions_negation-2",
+    "con-v1-payment-insufficient_information-2",
+    "con-v1-location-direct-1",
+    "con-v1-location-indirect-1",
+    "con-v1-location-similar_compatible-1",
+    "con-v1-location-different_scope-1",
+    "con-v1-location-conditions_exceptions_negation-1",
+    "con-v1-location-insufficient_information-1",
+    "con-v1-location-direct-2",
+    "con-v1-location-indirect-2",
+    "con-v1-location-similar_compatible-2",
+    "con-v1-location-different_scope-2",
+    "con-v1-location-conditions_exceptions_negation-2",
+    "con-v1-location-insufficient_information-2",
+    "con-v1-sharing-direct-1",
+    "con-v1-sharing-indirect-1",
+    "con-v1-sharing-similar_compatible-1",
+    "con-v1-sharing-different_scope-1",
+    "con-v1-sharing-conditions_exceptions_negation-1",
+    "con-v1-sharing-insufficient_information-1",
+    "con-v1-sharing-direct-2",
+    "con-v1-sharing-indirect-2",
+    "con-v1-sharing-similar_compatible-2",
+    "con-v1-sharing-different_scope-2",
+    "con-v1-sharing-conditions_exceptions_negation-2",
+    "con-v1-sharing-insufficient_information-2",
+    "con-v1-retention-direct-1",
+    "con-v1-retention-indirect-1",
+    "con-v1-retention-similar_compatible-1",
+    "con-v1-retention-different_scope-1",
+    "con-v1-retention-conditions_exceptions_negation-1",
+    "con-v1-retention-insufficient_information-1",
+    "con-v1-retention-direct-2",
+    "con-v1-retention-indirect-2",
+    "con-v1-retention-similar_compatible-2",
+    "con-v1-retention-different_scope-2",
+    "con-v1-retention-conditions_exceptions_negation-2",
+    "con-v1-retention-insufficient_information-2",
+    "con-v1-search-direct-1",
+    "con-v1-search-indirect-1",
+    "con-v1-search-similar_compatible-1",
+    "con-v1-search-different_scope-1",
+    "con-v1-search-conditions_exceptions_negation-1",
+    "con-v1-search-insufficient_information-1",
+    "con-v1-search-direct-2",
+    "con-v1-search-indirect-2",
+    "con-v1-search-similar_compatible-2",
+    "con-v1-search-different_scope-2",
+    "con-v1-search-conditions_exceptions_negation-2",
+    "con-v1-search-insufficient_information-2",
+    "con-v1-session-direct-1",
+    "con-v1-session-indirect-1",
+    "con-v1-session-similar_compatible-1",
+    "con-v1-session-different_scope-1",
+    "con-v1-session-conditions_exceptions_negation-1",
+    "con-v1-session-insufficient_information-1",
+    "con-v1-session-direct-2",
+    "con-v1-session-indirect-2",
+    "con-v1-session-similar_compatible-2",
+    "con-v1-session-different_scope-2",
+    "con-v1-session-conditions_exceptions_negation-2",
+    "con-v1-session-insufficient_information-2",
+    "con-v1-editing-direct-1",
+    "con-v1-editing-indirect-1",
+    "con-v1-editing-similar_compatible-1",
+    "con-v1-editing-different_scope-1",
+    "con-v1-editing-conditions_exceptions_negation-1",
+    "con-v1-editing-insufficient_information-1",
+    "con-v1-editing-direct-2",
+    "con-v1-editing-indirect-2",
+    "con-v1-editing-similar_compatible-2",
+    "con-v1-editing-different_scope-2",
+    "con-v1-editing-conditions_exceptions_negation-2",
+    "con-v1-editing-insufficient_information-2",
+    "con-v1-invite-direct-1",
+    "con-v1-invite-indirect-1",
+    "con-v1-invite-similar_compatible-1",
+    "con-v1-invite-different_scope-1",
+    "con-v1-invite-conditions_exceptions_negation-1",
+    "con-v1-invite-insufficient_information-1",
+    "con-v1-invite-direct-2",
+    "con-v1-invite-indirect-2",
+    "con-v1-invite-similar_compatible-2",
+    "con-v1-invite-different_scope-2",
+    "con-v1-invite-conditions_exceptions_negation-2",
+    "con-v1-invite-insufficient_information-2",
+    "con-v1-tracking-direct-1",
+    "con-v1-tracking-indirect-1",
+    "con-v1-tracking-similar_compatible-1",
+    "con-v1-tracking-different_scope-1",
+    "con-v1-tracking-conditions_exceptions_negation-1",
+    "con-v1-tracking-insufficient_information-1",
+    "con-v1-tracking-direct-2",
+    "con-v1-tracking-indirect-2",
+    "con-v1-tracking-similar_compatible-2",
+    "con-v1-tracking-different_scope-2",
+    "con-v1-tracking-conditions_exceptions_negation-2",
+    "con-v1-tracking-insufficient_information-2"
+  ],
+  "evaluation_ids_sha256": "93201536580b79b1388a833925b0d23b7b71928b25b7042a6d46df60d5824495",
+  "methods": [
+    "rule",
+    "llm_only",
+    "hybrid"
+  ],
+  "sample_accounting": {
+    "selected_samples": 168,
+    "truth_source": "proposed_label",
+    "truth_counts": {
+      "CONTRADICTS": 56,
+      "NO_CONFLICT": 84,
+      "UNCERTAIN": 28
+    },
+    "binary_eligible": 140,
+    "binary_excluded": [
+      {
+        "id": "con-v1-google-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-google-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-notification-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-notification-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-offline-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-offline-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-export-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-export-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-anonymous-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-anonymous-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-payment-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-payment-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-location-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-location-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-sharing-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-sharing-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-retention-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-retention-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-search-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-search-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-session-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-session-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-editing-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-editing-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-invite-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-invite-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-tracking-insufficient_information-1",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      },
+      {
+        "id": "con-v1-tracking-insufficient_information-2",
+        "group": "insufficient_information",
+        "truth": "UNCERTAIN",
+        "reason": "GOLD_UNCERTAIN_NOT_BINARY",
+        "label_status": "PENDING_HUMAN_REVIEW"
+      }
+    ],
+    "unknown_truth_labels": 0,
+    "missing_human_labels": 168,
+    "human_confirmed": 0,
+    "official_annotation_eligible": false,
+    "annotation_confidence_counts": {
+      "NOT_RECORDED": 168
+    }
+  },
+  "human_confirmed": 0,
+  "independent_annotation_claimed": false,
+  "source_counts": {
+    "synthetic": 168
+  },
+  "candidate_limit": 10,
+  "retrieval_version": "feedback_pair_dice_concepts_v1",
+  "prompt_version": "feedback_contradiction_prompt_v1",
+  "detection_version": "feedback_hybrid_v1",
+  "candidate_recall_at_k": 0.5,
+  "candidate_recall_fraction": {
+    "numerator": 28,
+    "denominator": 56
+  },
+  "retrieval_missed_positive_ids": [
+    "con-v1-google-indirect-1",
+    "con-v1-google-indirect-2",
+    "con-v1-notification-indirect-1",
+    "con-v1-notification-indirect-2",
+    "con-v1-offline-indirect-1",
+    "con-v1-offline-indirect-2",
+    "con-v1-export-indirect-1",
+    "con-v1-export-indirect-2",
+    "con-v1-anonymous-indirect-1",
+    "con-v1-anonymous-indirect-2",
+    "con-v1-payment-indirect-1",
+    "con-v1-payment-indirect-2",
+    "con-v1-location-indirect-1",
+    "con-v1-location-indirect-2",
+    "con-v1-sharing-indirect-1",
+    "con-v1-sharing-indirect-2",
+    "con-v1-retention-indirect-1",
+    "con-v1-retention-indirect-2",
+    "con-v1-search-indirect-1",
+    "con-v1-search-indirect-2",
+    "con-v1-session-indirect-1",
+    "con-v1-session-indirect-2",
+    "con-v1-editing-indirect-1",
+    "con-v1-editing-indirect-2",
+    "con-v1-invite-indirect-1",
+    "con-v1-invite-indirect-2",
+    "con-v1-tracking-indirect-1",
+    "con-v1-tracking-indirect-2"
+  ],
+  "metric_policy": "UNCERTAIN/errors = no warning operationally; gold UNCERTAIN excluded from binary matrix; selective scores exclude abstentions. Missing cache entries make experiment metrics unavailable.",
+  "matrix_order": "rows true [NO_CONFLICT,CONTRADICTS]; columns predicted [NO_CONFLICT,CONTRADICTS]",
+  "latency_policy": "Independent caches use measured offline wall time and all candidate calls, including unlabelled candidates. Reusing LLM-only cache for Hybrid is explicitly not independently timed. Timings exclude production DB/browser/network UI.",
+  "summary": {
+    "rule": {
+      "TP": 6,
+      "FP": 0,
+      "TN": 84,
+      "FN": 50,
+      "precision": 1.0,
+      "recall": 0.10714285714285714,
+      "f1": 0.1935483870967742,
+      "accuracy": 0.6428571428571429,
+      "confusion_matrix": [
+        [
+          84,
+          0
+        ],
+        [
+          50,
+          6
+        ]
+      ],
+      "abstain": 162,
+      "errors": 0,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 0,
+      "binary_coverage": 0.04285714285714286,
+      "selective_decided_only": {
+        "TP": 6,
+        "FP": 0,
+        "TN": 0,
+        "FN": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "accuracy": 1.0,
+        "confusion_matrix": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "population": {
+        "selected": 168,
+        "binary": 140,
+        "gold_uncertain": 28,
+        "unknown": 0,
+        "prediction_counts": {
+          "CONTRADICTS": 6,
+          "ABSTAIN": 162
+        }
+      },
+      "binary_excluded_ids": [
+        "con-v1-google-insufficient_information-1",
+        "con-v1-google-insufficient_information-2",
+        "con-v1-notification-insufficient_information-1",
+        "con-v1-notification-insufficient_information-2",
+        "con-v1-offline-insufficient_information-1",
+        "con-v1-offline-insufficient_information-2",
+        "con-v1-export-insufficient_information-1",
+        "con-v1-export-insufficient_information-2",
+        "con-v1-anonymous-insufficient_information-1",
+        "con-v1-anonymous-insufficient_information-2",
+        "con-v1-payment-insufficient_information-1",
+        "con-v1-payment-insufficient_information-2",
+        "con-v1-location-insufficient_information-1",
+        "con-v1-location-insufficient_information-2",
+        "con-v1-sharing-insufficient_information-1",
+        "con-v1-sharing-insufficient_information-2",
+        "con-v1-retention-insufficient_information-1",
+        "con-v1-retention-insufficient_information-2",
+        "con-v1-search-insufficient_information-1",
+        "con-v1-search-insufficient_information-2",
+        "con-v1-session-insufficient_information-1",
+        "con-v1-session-insufficient_information-2",
+        "con-v1-editing-insufficient_information-1",
+        "con-v1-editing-insufficient_information-2",
+        "con-v1-invite-insufficient_information-1",
+        "con-v1-invite-insufficient_information-2",
+        "con-v1-tracking-insufficient_information-1",
+        "con-v1-tracking-insufficient_information-2"
+      ],
+      "fractions": {
+        "precision": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "recall": {
+          "numerator": 6,
+          "denominator": 56,
+          "value": 0.10714285714285714
+        },
+        "f1": {
+          "numerator": 12,
+          "denominator": 62,
+          "value": 0.1935483870967742
+        },
+        "accuracy": {
+          "numerator": 90,
+          "denominator": 140,
+          "value": 0.6428571428571429
+        },
+        "binary_coverage": {
+          "numerator": 6,
+          "denominator": 140,
+          "value": 0.04285714285714286
+        },
+        "decision_coverage_all_samples": {
+          "numerator": 6,
+          "denominator": 168,
+          "value": 0.03571428571428571
+        },
+        "gold_uncertain_share": {
+          "numerator": 28,
+          "denominator": 168,
+          "value": 0.16666666666666666
+        }
+      },
+      "abstention_reasons": {
+        "model_uncertain": 0,
+        "rule_or_provider_abstain": 162,
+        "not_retrieved": 0,
+        "skipped": 0,
+        "missing_predictions": 0,
+        "attempted_errors": 0,
+        "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+      },
+      "missing_prediction_ids": [],
+      "selective_denominators": {
+        "precision": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "recall": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "f1": {
+          "numerator": 12,
+          "denominator": 12,
+          "value": 1.0
+        },
+        "accuracy": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "binary_coverage": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "decision_coverage_all_samples": {
+          "numerator": 6,
+          "denominator": 6,
+          "value": 1.0
+        },
+        "gold_uncertain_share": {
+          "numerator": 0,
+          "denominator": 6,
+          "value": 0.0
+        }
+      },
+      "groups": {
+        "conditions_exceptions_negation": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 28,
+            "gold_uncertain": 0,
+            "unknown": 0,
+            "prediction_counts": {
+              "ABSTAIN": 28
+            }
+          },
+          "binary_excluded_ids": [],
+          "fractions": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 28,
+              "denominator": 28,
+              "value": 1.0
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 28,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            }
+          }
+        },
+        "different_scope": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 28,
+            "gold_uncertain": 0,
+            "unknown": 0,
+            "prediction_counts": {
+              "ABSTAIN": 28
+            }
+          },
+          "binary_excluded_ids": [],
+          "fractions": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 28,
+              "denominator": 28,
+              "value": 1.0
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 28,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            }
+          }
+        },
+        "direct": {
+          "TP": 6,
+          "FP": 0,
+          "TN": 0,
+          "FN": 22,
+          "precision": 1.0,
+          "recall": 0.21428571428571427,
+          "f1": 0.35294117647058826,
+          "accuracy": 0.21428571428571427,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              22,
+              6
+            ]
+          ],
+          "abstain": 22,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.21428571428571427,
+          "selective_decided_only": {
+            "TP": 6,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy": 1.0,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                6
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 28,
+            "gold_uncertain": 0,
+            "unknown": 0,
+            "prediction_counts": {
+              "CONTRADICTS": 6,
+              "ABSTAIN": 22
+            }
+          },
+          "binary_excluded_ids": [],
+          "fractions": {
+            "precision": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "recall": {
+              "numerator": 6,
+              "denominator": 28,
+              "value": 0.21428571428571427
+            },
+            "f1": {
+              "numerator": 12,
+              "denominator": 34,
+              "value": 0.35294117647058826
+            },
+            "accuracy": {
+              "numerator": 6,
+              "denominator": 28,
+              "value": 0.21428571428571427
+            },
+            "binary_coverage": {
+              "numerator": 6,
+              "denominator": 28,
+              "value": 0.21428571428571427
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 6,
+              "denominator": 28,
+              "value": 0.21428571428571427
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 22,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "recall": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "f1": {
+              "numerator": 12,
+              "denominator": 12,
+              "value": 1.0
+            },
+            "accuracy": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "binary_coverage": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 6,
+              "denominator": 6,
+              "value": 1.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 6,
+              "value": 0.0
+            }
+          }
+        },
+        "indirect": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 0,
+          "FN": 28,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "accuracy": 0.0,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              28,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 28,
+            "gold_uncertain": 0,
+            "unknown": 0,
+            "prediction_counts": {
+              "ABSTAIN": 28
+            }
+          },
+          "binary_excluded_ids": [],
+          "fractions": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 28,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            }
+          }
+        },
+        "insufficient_information": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 0,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": null,
+          "confusion_matrix": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 28,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": null,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 0,
+            "gold_uncertain": 28,
+            "unknown": 0,
+            "prediction_counts": {
+              "ABSTAIN": 28
+            }
+          },
+          "binary_excluded_ids": [
+            "con-v1-google-insufficient_information-1",
+            "con-v1-google-insufficient_information-2",
+            "con-v1-notification-insufficient_information-1",
+            "con-v1-notification-insufficient_information-2",
+            "con-v1-offline-insufficient_information-1",
+            "con-v1-offline-insufficient_information-2",
+            "con-v1-export-insufficient_information-1",
+            "con-v1-export-insufficient_information-2",
+            "con-v1-anonymous-insufficient_information-1",
+            "con-v1-anonymous-insufficient_information-2",
+            "con-v1-payment-insufficient_information-1",
+            "con-v1-payment-insufficient_information-2",
+            "con-v1-location-insufficient_information-1",
+            "con-v1-location-insufficient_information-2",
+            "con-v1-sharing-insufficient_information-1",
+            "con-v1-sharing-insufficient_information-2",
+            "con-v1-retention-insufficient_information-1",
+            "con-v1-retention-insufficient_information-2",
+            "con-v1-search-insufficient_information-1",
+            "con-v1-search-insufficient_information-2",
+            "con-v1-session-insufficient_information-1",
+            "con-v1-session-insufficient_information-2",
+            "con-v1-editing-insufficient_information-1",
+            "con-v1-editing-insufficient_information-2",
+            "con-v1-invite-insufficient_information-1",
+            "con-v1-invite-insufficient_information-2",
+            "con-v1-tracking-insufficient_information-1",
+            "con-v1-tracking-insufficient_information-2"
+          ],
+          "fractions": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 28,
+              "denominator": 28,
+              "value": 1.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 28,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            }
+          }
+        },
+        "similar_compatible": {
+          "TP": 0,
+          "FP": 0,
+          "TN": 28,
+          "FN": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "accuracy": 1.0,
+          "confusion_matrix": [
+            [
+              28,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "abstain": 28,
+          "errors": 0,
+          "gold_uncertain_excluded": 0,
+          "warnings_on_gold_uncertain": 0,
+          "missed_before_classifier": 0,
+          "binary_coverage": 0.0,
+          "selective_decided_only": {
+            "TP": 0,
+            "FP": 0,
+            "TN": 0,
+            "FN": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy": null,
+            "confusion_matrix": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "population": {
+            "selected": 28,
+            "binary": 28,
+            "gold_uncertain": 0,
+            "unknown": 0,
+            "prediction_counts": {
+              "ABSTAIN": 28
+            }
+          },
+          "binary_excluded_ids": [],
+          "fractions": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 28,
+              "denominator": 28,
+              "value": 1.0
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 28,
+              "value": 0.0
+            }
+          },
+          "abstention_reasons": {
+            "model_uncertain": 0,
+            "rule_or_provider_abstain": 28,
+            "not_retrieved": 0,
+            "skipped": 0,
+            "missing_predictions": 0,
+            "attempted_errors": 0,
+            "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+          },
+          "missing_prediction_ids": [],
+          "selective_denominators": {
+            "precision": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "recall": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "f1": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "accuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "binary_coverage": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "decision_coverage_all_samples": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            },
+            "gold_uncertain_share": {
+              "numerator": 0,
+              "denominator": 0,
+              "value": null
+            }
+          }
+        }
+      },
+      "latency_ms": 120.31658936757594,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_usd": null,
+      "experiment_status": "RULE_EXECUTED",
+      "independently_timed": false
+    },
+    "llm_only": {
+      "TP": null,
+      "FP": null,
+      "TN": null,
+      "FN": null,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "accuracy": null,
+      "confusion_matrix": null,
+      "abstain": null,
+      "errors": 0,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 0,
+      "binary_coverage": null,
+      "selective_decided_only": null,
+      "population": {
+        "selected": 168,
+        "binary": 140,
+        "gold_uncertain": 28,
+        "unknown": 0,
+        "prediction_counts": {
+          "MISSING": 168
+        }
+      },
+      "binary_excluded_ids": [
+        "con-v1-google-insufficient_information-1",
+        "con-v1-google-insufficient_information-2",
+        "con-v1-notification-insufficient_information-1",
+        "con-v1-notification-insufficient_information-2",
+        "con-v1-offline-insufficient_information-1",
+        "con-v1-offline-insufficient_information-2",
+        "con-v1-export-insufficient_information-1",
+        "con-v1-export-insufficient_information-2",
+        "con-v1-anonymous-insufficient_information-1",
+        "con-v1-anonymous-insufficient_information-2",
+        "con-v1-payment-insufficient_information-1",
+        "con-v1-payment-insufficient_information-2",
+        "con-v1-location-insufficient_information-1",
+        "con-v1-location-insufficient_information-2",
+        "con-v1-sharing-insufficient_information-1",
+        "con-v1-sharing-insufficient_information-2",
+        "con-v1-retention-insufficient_information-1",
+        "con-v1-retention-insufficient_information-2",
+        "con-v1-search-insufficient_information-1",
+        "con-v1-search-insufficient_information-2",
+        "con-v1-session-insufficient_information-1",
+        "con-v1-session-insufficient_information-2",
+        "con-v1-editing-insufficient_information-1",
+        "con-v1-editing-insufficient_information-2",
+        "con-v1-invite-insufficient_information-1",
+        "con-v1-invite-insufficient_information-2",
+        "con-v1-tracking-insufficient_information-1",
+        "con-v1-tracking-insufficient_information-2"
+      ],
+      "fractions": null,
+      "abstention_reasons": {
+        "model_uncertain": 0,
+        "rule_or_provider_abstain": 0,
+        "not_retrieved": 0,
+        "skipped": 0,
+        "missing_predictions": 168,
+        "attempted_errors": 0,
+        "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+      },
+      "missing_prediction_ids": [
+        "con-v1-google-direct-1",
+        "con-v1-google-indirect-1",
+        "con-v1-google-similar_compatible-1",
+        "con-v1-google-different_scope-1",
+        "con-v1-google-conditions_exceptions_negation-1",
+        "con-v1-google-insufficient_information-1",
+        "con-v1-google-direct-2",
+        "con-v1-google-indirect-2",
+        "con-v1-google-similar_compatible-2",
+        "con-v1-google-different_scope-2",
+        "con-v1-google-conditions_exceptions_negation-2",
+        "con-v1-google-insufficient_information-2",
+        "con-v1-notification-direct-1",
+        "con-v1-notification-indirect-1",
+        "con-v1-notification-similar_compatible-1",
+        "con-v1-notification-different_scope-1",
+        "con-v1-notification-conditions_exceptions_negation-1",
+        "con-v1-notification-insufficient_information-1",
+        "con-v1-notification-direct-2",
+        "con-v1-notification-indirect-2",
+        "con-v1-notification-similar_compatible-2",
+        "con-v1-notification-different_scope-2",
+        "con-v1-notification-conditions_exceptions_negation-2",
+        "con-v1-notification-insufficient_information-2",
+        "con-v1-offline-direct-1",
+        "con-v1-offline-indirect-1",
+        "con-v1-offline-similar_compatible-1",
+        "con-v1-offline-different_scope-1",
+        "con-v1-offline-conditions_exceptions_negation-1",
+        "con-v1-offline-insufficient_information-1",
+        "con-v1-offline-direct-2",
+        "con-v1-offline-indirect-2",
+        "con-v1-offline-similar_compatible-2",
+        "con-v1-offline-different_scope-2",
+        "con-v1-offline-conditions_exceptions_negation-2",
+        "con-v1-offline-insufficient_information-2",
+        "con-v1-export-direct-1",
+        "con-v1-export-indirect-1",
+        "con-v1-export-similar_compatible-1",
+        "con-v1-export-different_scope-1",
+        "con-v1-export-conditions_exceptions_negation-1",
+        "con-v1-export-insufficient_information-1",
+        "con-v1-export-direct-2",
+        "con-v1-export-indirect-2",
+        "con-v1-export-similar_compatible-2",
+        "con-v1-export-different_scope-2",
+        "con-v1-export-conditions_exceptions_negation-2",
+        "con-v1-export-insufficient_information-2",
+        "con-v1-anonymous-direct-1",
+        "con-v1-anonymous-indirect-1",
+        "con-v1-anonymous-similar_compatible-1",
+        "con-v1-anonymous-different_scope-1",
+        "con-v1-anonymous-conditions_exceptions_negation-1",
+        "con-v1-anonymous-insufficient_information-1",
+        "con-v1-anonymous-direct-2",
+        "con-v1-anonymous-indirect-2",
+        "con-v1-anonymous-similar_compatible-2",
+        "con-v1-anonymous-different_scope-2",
+        "con-v1-anonymous-conditions_exceptions_negation-2",
+        "con-v1-anonymous-insufficient_information-2",
+        "con-v1-payment-direct-1",
+        "con-v1-payment-indirect-1",
+        "con-v1-payment-similar_compatible-1",
+        "con-v1-payment-different_scope-1",
+        "con-v1-payment-conditions_exceptions_negation-1",
+        "con-v1-payment-insufficient_information-1",
+        "con-v1-payment-direct-2",
+        "con-v1-payment-indirect-2",
+        "con-v1-payment-similar_compatible-2",
+        "con-v1-payment-different_scope-2",
+        "con-v1-payment-conditions_exceptions_negation-2",
+        "con-v1-payment-insufficient_information-2",
+        "con-v1-location-direct-1",
+        "con-v1-location-indirect-1",
+        "con-v1-location-similar_compatible-1",
+        "con-v1-location-different_scope-1",
+        "con-v1-location-conditions_exceptions_negation-1",
+        "con-v1-location-insufficient_information-1",
+        "con-v1-location-direct-2",
+        "con-v1-location-indirect-2",
+        "con-v1-location-similar_compatible-2",
+        "con-v1-location-different_scope-2",
+        "con-v1-location-conditions_exceptions_negation-2",
+        "con-v1-location-insufficient_information-2",
+        "con-v1-sharing-direct-1",
+        "con-v1-sharing-indirect-1",
+        "con-v1-sharing-similar_compatible-1",
+        "con-v1-sharing-different_scope-1",
+        "con-v1-sharing-conditions_exceptions_negation-1",
+        "con-v1-sharing-insufficient_information-1",
+        "con-v1-sharing-direct-2",
+        "con-v1-sharing-indirect-2",
+        "con-v1-sharing-similar_compatible-2",
+        "con-v1-sharing-different_scope-2",
+        "con-v1-sharing-conditions_exceptions_negation-2",
+        "con-v1-sharing-insufficient_information-2",
+        "con-v1-retention-direct-1",
+        "con-v1-retention-indirect-1",
+        "con-v1-retention-similar_compatible-1",
+        "con-v1-retention-different_scope-1",
+        "con-v1-retention-conditions_exceptions_negation-1",
+        "con-v1-retention-insufficient_information-1",
+        "con-v1-retention-direct-2",
+        "con-v1-retention-indirect-2",
+        "con-v1-retention-similar_compatible-2",
+        "con-v1-retention-different_scope-2",
+        "con-v1-retention-conditions_exceptions_negation-2",
+        "con-v1-retention-insufficient_information-2",
+        "con-v1-search-direct-1",
+        "con-v1-search-indirect-1",
+        "con-v1-search-similar_compatible-1",
+        "con-v1-search-different_scope-1",
+        "con-v1-search-conditions_exceptions_negation-1",
+        "con-v1-search-insufficient_information-1",
+        "con-v1-search-direct-2",
+        "con-v1-search-indirect-2",
+        "con-v1-search-similar_compatible-2",
+        "con-v1-search-different_scope-2",
+        "con-v1-search-conditions_exceptions_negation-2",
+        "con-v1-search-insufficient_information-2",
+        "con-v1-session-direct-1",
+        "con-v1-session-indirect-1",
+        "con-v1-session-similar_compatible-1",
+        "con-v1-session-different_scope-1",
+        "con-v1-session-conditions_exceptions_negation-1",
+        "con-v1-session-insufficient_information-1",
+        "con-v1-session-direct-2",
+        "con-v1-session-indirect-2",
+        "con-v1-session-similar_compatible-2",
+        "con-v1-session-different_scope-2",
+        "con-v1-session-conditions_exceptions_negation-2",
+        "con-v1-session-insufficient_information-2",
+        "con-v1-editing-direct-1",
+        "con-v1-editing-indirect-1",
+        "con-v1-editing-similar_compatible-1",
+        "con-v1-editing-different_scope-1",
+        "con-v1-editing-conditions_exceptions_negation-1",
+        "con-v1-editing-insufficient_information-1",
+        "con-v1-editing-direct-2",
+        "con-v1-editing-indirect-2",
+        "con-v1-editing-similar_compatible-2",
+        "con-v1-editing-different_scope-2",
+        "con-v1-editing-conditions_exceptions_negation-2",
+        "con-v1-editing-insufficient_information-2",
+        "con-v1-invite-direct-1",
+        "con-v1-invite-indirect-1",
+        "con-v1-invite-similar_compatible-1",
+        "con-v1-invite-different_scope-1",
+        "con-v1-invite-conditions_exceptions_negation-1",
+        "con-v1-invite-insufficient_information-1",
+        "con-v1-invite-direct-2",
+        "con-v1-invite-indirect-2",
+        "con-v1-invite-similar_compatible-2",
+        "con-v1-invite-different_scope-2",
+        "con-v1-invite-conditions_exceptions_negation-2",
+        "con-v1-invite-insufficient_information-2",
+        "con-v1-tracking-direct-1",
+        "con-v1-tracking-indirect-1",
+        "con-v1-tracking-similar_compatible-1",
+        "con-v1-tracking-different_scope-1",
+        "con-v1-tracking-conditions_exceptions_negation-1",
+        "con-v1-tracking-insufficient_information-1",
+        "con-v1-tracking-direct-2",
+        "con-v1-tracking-indirect-2",
+        "con-v1-tracking-similar_compatible-2",
+        "con-v1-tracking-different_scope-2",
+        "con-v1-tracking-conditions_exceptions_negation-2",
+        "con-v1-tracking-insufficient_information-2"
+      ],
+      "selective_denominators": null,
+      "groups": null,
+      "latency_ms": null,
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "estimated_usd": null,
+      "experiment_status": "NOT_RUN",
+      "unavailability_reason": "No complete experiment; not a measured abstention rate",
+      "independently_timed": false
+    },
+    "hybrid": {
+      "TP": null,
+      "FP": null,
+      "TN": null,
+      "FN": null,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "accuracy": null,
+      "confusion_matrix": null,
+      "abstain": null,
+      "errors": 0,
+      "gold_uncertain_excluded": 28,
+      "warnings_on_gold_uncertain": 0,
+      "missed_before_classifier": 28,
+      "binary_coverage": null,
+      "selective_decided_only": null,
+      "population": {
+        "selected": 168,
+        "binary": 140,
+        "gold_uncertain": 28,
+        "unknown": 0,
+        "prediction_counts": {
+          "CONTRADICTS": 6,
+          "NOT_RETRIEVED": 121,
+          "MISSING": 41
+        }
+      },
+      "binary_excluded_ids": [
+        "con-v1-google-insufficient_information-1",
+        "con-v1-google-insufficient_information-2",
+        "con-v1-notification-insufficient_information-1",
+        "con-v1-notification-insufficient_information-2",
+        "con-v1-offline-insufficient_information-1",
+        "con-v1-offline-insufficient_information-2",
+        "con-v1-export-insufficient_information-1",
+        "con-v1-export-insufficient_information-2",
+        "con-v1-anonymous-insufficient_information-1",
+        "con-v1-anonymous-insufficient_information-2",
+        "con-v1-payment-insufficient_information-1",
+        "con-v1-payment-insufficient_information-2",
+        "con-v1-location-insufficient_information-1",
+        "con-v1-location-insufficient_information-2",
+        "con-v1-sharing-insufficient_information-1",
+        "con-v1-sharing-insufficient_information-2",
+        "con-v1-retention-insufficient_information-1",
+        "con-v1-retention-insufficient_information-2",
+        "con-v1-search-insufficient_information-1",
+        "con-v1-search-insufficient_information-2",
+        "con-v1-session-insufficient_information-1",
+        "con-v1-session-insufficient_information-2",
+        "con-v1-editing-insufficient_information-1",
+        "con-v1-editing-insufficient_information-2",
+        "con-v1-invite-insufficient_information-1",
+        "con-v1-invite-insufficient_information-2",
+        "con-v1-tracking-insufficient_information-1",
+        "con-v1-tracking-insufficient_information-2"
+      ],
+      "fractions": null,
+      "abstention_reasons": {
+        "model_uncertain": 0,
+        "rule_or_provider_abstain": 0,
+        "not_retrieved": 121,
+        "skipped": 0,
+        "missing_predictions": 41,
+        "attempted_errors": 0,
+        "note": "Reasons overlap (an error can produce ABSTAIN); do not sum them."
+      },
+      "missing_prediction_ids": [
+        "con-v1-google-similar_compatible-1",
+        "con-v1-google-similar_compatible-2",
+        "con-v1-offline-direct-1",
+        "con-v1-offline-similar_compatible-1",
+        "con-v1-offline-direct-2",
+        "con-v1-export-similar_compatible-1",
+        "con-v1-export-similar_compatible-2",
+        "con-v1-anonymous-direct-1",
+        "con-v1-anonymous-similar_compatible-1",
+        "con-v1-anonymous-direct-2",
+        "con-v1-payment-direct-1",
+        "con-v1-payment-direct-2",
+        "con-v1-payment-similar_compatible-2",
+        "con-v1-location-direct-1",
+        "con-v1-location-direct-2",
+        "con-v1-location-similar_compatible-2",
+        "con-v1-sharing-direct-1",
+        "con-v1-sharing-similar_compatible-1",
+        "con-v1-sharing-direct-2",
+        "con-v1-sharing-similar_compatible-2",
+        "con-v1-retention-direct-1",
+        "con-v1-retention-similar_compatible-1",
+        "con-v1-retention-direct-2",
+        "con-v1-retention-similar_compatible-2",
+        "con-v1-retention-conditions_exceptions_negation-2",
+        "con-v1-search-direct-1",
+        "con-v1-search-similar_compatible-1",
+        "con-v1-search-direct-2",
+        "con-v1-session-direct-1",
+        "con-v1-session-similar_compatible-1",
+        "con-v1-session-direct-2",
+        "con-v1-editing-direct-1",
+        "con-v1-editing-similar_compatible-1",
+        "con-v1-editing-direct-2",
+        "con-v1-editing-similar_compatible-2",
+        "con-v1-invite-direct-1",
+        "con-v1-invite-direct-2",
+        "con-v1-invite-similar_compatible-2",
+        "con-v1-tracking-direct-1",
+        "con-v1-tracking-direct-2",
+        "con-v1-tracking-similar_compatible-2"
+      ],
+      "selective_denominators": null,
+      "groups": null,
+      "latency_ms": null,
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "estimated_usd": null,
+      "experiment_status": "NOT_RUN",
+      "unavailability_reason": "No complete experiment; not a measured abstention rate",
+      "independently_timed": false
+    }
+  },
+  "dataset_sha256": "94a18db20020bd627a654ea3ea8a75433c4a2557d328d5f1f7bedb636984ca55"
+}

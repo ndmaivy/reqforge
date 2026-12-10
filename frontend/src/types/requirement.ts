@@ -82,6 +82,7 @@ export interface RequirementDetailDto extends RequirementDto {
 }
 
 export interface RequirementCreateRequest {
+  source_document_id?: string | null;
   title: string;
   description: string;
   type: RequirementTypeDto;

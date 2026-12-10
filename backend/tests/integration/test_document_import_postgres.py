@@ -124,4 +124,6 @@ def test_postgres_preview_unique_and_source_snapshot_immutable_guards(client):
     assert (engine.url.database, engine.url.port) in {
         ("reqforge_file_api_test", 55444),
         ("reqforge_tests12_api_test", 55447),
+        ("reqforge_sources_api_test", 55453),
+        ("reqforge_sources_import_bug_api_test", 55453),
     }  # Never execute this destructive test on Manual databases.

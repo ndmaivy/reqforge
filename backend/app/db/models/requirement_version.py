@@ -55,6 +55,10 @@ class RequirementVersion(Base):
             "length(content_hash) = 64 AND length(validation_fingerprint) = 64",
             name="ck_requirement_version_hashes",
         ),
+        CheckConstraint(
+            "jsonb_typeof(content_snapshot) = 'object' AND jsonb_typeof(changed_fields) = 'array'",
+            name="ck_requirement_version_json",
+        ).ddl_if(dialect="postgresql"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))

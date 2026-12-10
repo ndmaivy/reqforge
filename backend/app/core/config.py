@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
+    contradiction_llm_enabled: bool = False
+    contradiction_allow_external: bool = False
+    contradiction_candidate_limit: int = Field(default=10, ge=1, le=40)
+    contradiction_max_feedback: int = Field(default=200, ge=2, le=200)
+    contradiction_pair_timeout_seconds: float = Field(default=10, ge=0.01, le=30)
+    contradiction_run_timeout_seconds: float = Field(default=60, ge=0.1, le=120)
     feedback_analysis_batch_size: int = Field(default=10, ge=1, le=25)
     validation_evidence_candidate_limit: int = Field(default=10, ge=1, le=100)
     feedback_need_match_threshold: Decimal = Field(default=Decimal("0.7625000"), ge=0, le=1)
@@ -40,6 +46,7 @@ class Settings(BaseSettings):
     max_import_bytes: int = Field(default=5_000_000, ge=1_024, le=50_000_000)
     import_max_rows: int = Field(default=500, ge=1, le=2000)
     import_max_text_chars: int = Field(default=300_000, ge=1000, le=1_000_000)
+    import_pdf_ocr_enabled: bool = False
     import_pdf_max_pages: int = Field(default=50, ge=1, le=200)
     import_preview_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     import_preview_body_bytes: int = Field(default=4_194_304, ge=1024, le=16_777_216)

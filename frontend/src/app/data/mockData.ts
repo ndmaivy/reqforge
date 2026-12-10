@@ -38,6 +38,7 @@ export interface FeedbackItem {
   excluded?: boolean;
   origin?: FeedbackOriginDto | null;
   sourceMetadata?: FeedbackSourceMetadata | null;
+  sourceMetadataEditable?: boolean | null;
   recordedAt?: string | null;
   id: string;
   projectId: string;
@@ -95,6 +96,11 @@ export interface RequirementIssue {
   suggestion: string;
   status: IssueStatus;
   origin?: 'requirement' | 'consistency';
+  relatedRequirementId?: string | null;
+  sourceAnalysisRunId?: string | null;
+  problematicText?: string | null;
+  suggestedChange?: string | null;
+  suggestedRequirement?: string | null;
   resolutionNote?: string | null;
   resolvedById?: string | null;
   resolvedAt?: string | null;

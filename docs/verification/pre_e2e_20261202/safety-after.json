@@ -1,0 +1,24 @@
+{
+  "protected_listener_bindings_unchanged": true,
+  "pid_and_start_time_unchanged": true,
+  "ports_checked": [
+    5180,
+    5432,
+    18006,
+    55445,
+    55450
+  ],
+  "bindings": [
+    [
+      "32614",
+      "Python",
+      "127.0.0.1:18006"
+    ],
+    [
+      "32616",
+      "node",
+      "127.0.0.1:5180"
+    ]
+  ],
+  "note": "Read-only process comparison; no protected database/API requests performed."
+}

@@ -9,11 +9,13 @@ from uuid import UUID, uuid4
 from openpyxl import load_workbook
 from pydantic import ValidationError
 from sqlalchemy import or_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
     FeedbackNotFound,
     ImportFileError,
+    ImportUndoBlocked,
     InvalidFeedbackFilter,
     InvalidStateTransition,
 )
@@ -22,6 +24,7 @@ from app.db.models import (
     FeedbackImportBatch,
     FeedbackNeedLink,
     FeedbackSimilarityLink,
+    Project,
     ValidationEvidenceLink,
 )
 from app.db.models.enums import FeedbackStatus, ProjectRole
@@ -169,13 +172,64 @@ class FeedbackService:
             raise InvalidStateTransition("Excluded feedback is preserved and cannot be edited")
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition("Only new feedback can be edited")
-        for field, value in payload.model_dump(exclude_unset=True).items():
+        changes = payload.model_dump(exclude_unset=True)
+        if "source_metadata" in changes and changes["source_metadata"] != feedback.source_metadata:
+            try:
+                # Full Project gate also serializes new AnalysisRun FK inserts. NOWAIT
+                # avoids waiting in the reverse Feedback->Project lock order.
+                self.session.scalar(
+                    select(Project.id).where(Project.id == project_id).with_for_update(nowait=True)
+                )
+                self.projects.get(project_id, user_id, ProjectRole.EDITOR)
+                editable, reason = self.source_metadata_edit_state(feedback)
+                if not editable:
+                    raise InvalidStateTransition(
+                        "Source metadata is read-only after AI use "
+                        "or when unused status cannot be verified",
+                        {"reason": reason, "feedback_id": str(feedback_id)},
+                    )
+            except DBAPIError as exc:
+                self.session.rollback()
+                if getattr(exc.orig, "sqlstate", None) in {"55P03", "40P01"}:
+                    raise InvalidStateTransition(
+                        "Feedback metadata is busy; reload before retrying", {"reason": "busy"}
+                    ) from exc
+                raise
+        for field, value in changes.items():
             if field == "content" and value is not None:
                 value = normalize_feedback_content(value)
             setattr(feedback, field, value)
         self.session.commit()
         self.session.refresh(feedback)
         return feedback
+
+    def source_metadata_edit_state(self, feedback):
+        """Read-only eligibility hint. PATCH rechecks while holding publication locks.
+
+        Live content edits retain Gap1's existing snapshot policy. Newly exposed source
+        metadata edits require unused NEW feedback, including NEW retrieved by Validation.
+        Review decisions alone do not constitute AI/Need/Requirement consumption.
+        """
+        if feedback.exclusion is not None:
+            return False, "already_excluded"
+        if feedback.status is not FeedbackStatus.NEW:
+            return False, "not_new"
+        try:
+            ImportBatchService(self.session)._guard_history(
+                feedback.project_id,
+                {str(feedback.id)},
+                ignore_tables=frozenset(
+                    {
+                        "feedback_conflict_cases",
+                        "feedback_conflict_review_events",
+                        "feedback_exclusions",
+                    }
+                ),
+                strict_manifest=True,
+            )
+        except ImportUndoBlocked as exc:
+            return False, exc.details["reason"]
+        return True, None
 
     def import_file(
         self,

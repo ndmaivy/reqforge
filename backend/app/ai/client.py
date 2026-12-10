@@ -5,11 +5,19 @@ import json
 import logging
 import re
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.ai.contradictions import (
+    SYSTEM_PROMPT as CONTRADICTION_PROMPT,
+)
+from app.ai.contradictions import (
+    ContradictionCompletion,
+    ContradictionJudgment,
+)
 from app.ai.prompts.feedback_analysis import SYSTEM_PROMPT as FEEDBACK_PROMPT
 from app.ai.prompts.requirement_generation import SYSTEM_PROMPT as GENERATION_PROMPT
 from app.ai.prompts.requirement_revision import SYSTEM_PROMPT as REVISION_PROMPT
@@ -26,6 +34,7 @@ from app.db.models.enums import ValidationEvidenceRelation
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
 logger = logging.getLogger(__name__)
+_contradiction_usage: ContextVar[list | None] = ContextVar("contradiction_usage", default=None)
 
 
 class AIClient(ABC):
@@ -52,11 +61,26 @@ class AIClient(ABC):
     async def close(self) -> None:
         return None
 
+    async def classify_contradiction(self, context: dict[str, Any]) -> ContradictionCompletion:
+        raise AIProviderError("This adapter does not support contradiction detection")
+
 
 class StubAIClient(AIClient):
     """Deterministic local adapter for development and automated tests."""
 
     model_name = "stub-v1"
+
+    async def classify_contradiction(self, context: dict[str, Any]) -> ContradictionCompletion:
+        return ContradictionCompletion(
+            judgment=ContradictionJudgment(
+                relation="UNCERTAIN",
+                explanation="Stub does not evaluate semantic contradiction.",
+                opposition="",
+                evidence_a=[],
+                evidence_b=[],
+                assumptions=["BA review required"],
+            )
+        )
 
     async def analyze_feedback(self, context: dict[str, Any]) -> FeedbackAnalysisOutput:
         results: list[dict[str, Any]] = []
@@ -152,9 +176,7 @@ class StubAIClient(AIClient):
         selected = context["selected_issues"]
         draft = context["requirement"]["description"]
         additions = [
-            item.get("suggested_change")
-            for item in selected
-            if item.get("suggested_change")
+            item.get("suggested_change") for item in selected if item.get("suggested_change")
         ]
         if additions:
             draft = f"{draft.rstrip('.')} ({'; '.join(additions)})"
@@ -181,6 +203,31 @@ class OpenAICompatibleClient(AIClient):
     async def analyze_feedback(self, context: dict[str, Any]) -> FeedbackAnalysisOutput:
         return await self._complete(FEEDBACK_PROMPT, context, FeedbackAnalysisOutput)
 
+    async def classify_contradiction(self, context: dict[str, Any]) -> ContradictionCompletion:
+        usage = []
+        token = _contradiction_usage.set(usage)
+        try:
+            judgment = await self._complete(
+                CONTRADICTION_PROMPT, context, ContradictionJudgment, max_tokens=1800
+            )
+            judgment.verify_quotes(context["a"]["content"], context["b"]["content"])
+            known = bool(usage) and all(
+                isinstance(x, dict)
+                and all(
+                    type(x.get(k)) is int and x[k] >= 0
+                    for k in ("prompt_tokens", "completion_tokens")
+                )
+                for x in usage
+            )
+            return ContradictionCompletion(
+                judgment=judgment,
+                provider_requests=len(usage),
+                prompt_tokens=sum(x["prompt_tokens"] for x in usage) if known else None,
+                completion_tokens=sum(x["completion_tokens"] for x in usage) if known else None,
+            )
+        finally:
+            _contradiction_usage.reset(token)
+
     async def generate_requirements(self, context: dict[str, Any]) -> RequirementGenerationOutput:
         return await self._complete(GENERATION_PROMPT, context, RequirementGenerationOutput)
 
@@ -193,7 +240,12 @@ class OpenAICompatibleClient(AIClient):
         return await self._complete(REVISION_PROMPT, context, RequirementRevisionSuggestionOutput)
 
     async def _complete(
-        self, system_prompt: str, context: dict[str, Any], schema: type[OutputT]
+        self,
+        system_prompt: str,
+        context: dict[str, Any],
+        schema: type[OutputT],
+        *,
+        max_tokens: int | None = None,
     ) -> OutputT:
         payload = {
             "model": self.model_name,
@@ -215,6 +267,8 @@ class OpenAICompatibleClient(AIClient):
             "temperature": 0,
             "stream": False,
         }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
         validation_error: ValidationError | ValueError | TypeError | None = None
         for structured_attempt in range(2):
             content = await self._request_content(payload)
@@ -230,6 +284,9 @@ class OpenAICompatibleClient(AIClient):
 
     async def _request_content(self, payload: dict[str, Any]) -> str:
         for attempt in range(self.max_retries + 1):
+            usage = _contradiction_usage.get()
+            if usage is not None:
+                usage.append(None)
             try:
                 response = await self._client.post("/chat/completions", json=payload)
                 response.raise_for_status()
@@ -243,6 +300,8 @@ class OpenAICompatibleClient(AIClient):
                         ) from exc
                     continue
                 content = data["choices"][0]["message"]["content"]
+                if usage is not None:
+                    usage[-1] = data.get("usage")
                 if not isinstance(content, str):
                     raise TypeError("AI response content must be a JSON string")
                 return content

@@ -420,6 +420,7 @@ class AnalysisDispatcher:
             {
                 **(run.input_snapshot or {}),
                 "retrieval_algorithm_version": RETRIEVAL_ALGORITHM_VERSION,
+                "source_citations": self._source_citations(session, run.project_id, feedback),
                 "requirement_content_fingerprint": {
                     "version": FINGERPRINT_VERSION,
                     "sha256": content_fingerprint(context["requirement"]),
@@ -639,7 +640,19 @@ class AnalysisDispatcher:
                     NeedRequirementLink.requirement_id == requirement.id
                 )
             )
-            if linked is None and requirement.source_reference is None:
+            from app.db.models import RequirementDocumentCitation, SourceDocument
+
+            verified = session.scalar(
+                select(RequirementDocumentCitation.id)
+                .join(SourceDocument)
+                .where(
+                    RequirementDocumentCitation.requirement_id == requirement.id,
+                    RequirementDocumentCitation.project_id == run.project_id,
+                    SourceDocument.status == "AVAILABLE",
+                )
+                .limit(1)
+            )
+            if linked is None and verified is None:
                 findings.append(
                     ConsistencyFinding(
                         project_id=run.project_id,
@@ -648,7 +661,7 @@ class AnalysisDispatcher:
                         finding_type=ConsistencyFindingType.REQUIREMENT_WITHOUT_EVIDENCE,
                         severity=IssueSeverity.MEDIUM,
                         description=f"Requirement has no traceable evidence: {requirement.title}",
-                        suggestion="Link a confirmed need or add an external source reference.",
+                        suggestion="Link a confirmed need or upload a verifiable source document.",
                     )
                 )
         subjects = {item.id: item for item in [*needs, *requirements]}
@@ -667,6 +680,17 @@ class AnalysisDispatcher:
                 "finding_ids": [str(item.id) for item in findings],
             },
         )
+
+    @staticmethod
+    def _source_citations(session, project_id, feedback):
+        from app.modules.documents.service import DocumentService
+
+        documents = DocumentService(session)
+        return [
+            citation
+            for identifier in sorted(feedback, key=str)
+            if (citation := documents.feedback_citation(project_id, identifier))
+        ]
 
     @staticmethod
     def _project_data(project: Project | None) -> dict[str, Any]:

@@ -1,3 +1,9 @@
+import { useSearchParams } from "react-router";
+import { validValidationId, validationRequirementPath } from "../../utils/validationHistory";
+import { ValidationIssueGuidance } from "./ValidationIssueGuidance";
+import { RequirementValidationHistory } from "./RequirementValidationHistory";
+import { SourceEvidence } from "./SourceEvidence";
+import { SourceDocumentPicker } from "./SourceDocumentPicker";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, Sparkles, AlertTriangle, CheckCircle, X, ChevronRight, Edit2, Loader, Info, ExternalLink, ChevronDown, Plus, Shield, FileText, BookOpen } from "lucide-react";
 import { toast } from "sonner";
@@ -173,6 +179,9 @@ function ReqDetail({
   readOnly,
 }: ReqDetailProps) {
   const { tr } = useLanguage();
+  const [validationParams] = useSearchParams();
+  const focusIssueId = validationParams.get("validation_issue");
+  const contextRunId = validationParams.get("validation_run");
 
   // Edit state
   const [editing, setEditing] = useState(false);
@@ -184,11 +193,14 @@ function ReqDetail({
   const [editType, setEditType] = useState<RequirementType>(req.type);
 
   // AI Validation state
-  const [validationStatus, setValidationStatus] = useState<ValidationStatus>(
+  const [validationProgress, setValidationStatus] = useState<ValidationStatus>(
     req.latestValidationRunId ? (req.validationOutdated ? "outdated" : "complete") : "idle",
   );
+  const validationStatus: ValidationStatus = validationProgress === "running" || validationProgress === "error"
+    ? validationProgress : req.latestValidationRunId ? req.validationOutdated ? "outdated" : "complete" : "idle";
   const [validationError, setValidationError] = useState<string | null>(null);
   const [expandedIssues, setExpandedIssues] = useState<Set<string>>(new Set());
+  const [historicalIssuesOpen, setHistoricalIssuesOpen] = useState(false);
   const [selectedIssueIds, setSelectedIssueIds] = useState<Set<string>>(new Set());
   const [revisionPreview, setRevisionPreview] = useState<RequirementRevisionSuggestionDto | null>(null);
   const [revisionDraft, setRevisionDraft] = useState("");
@@ -202,8 +214,34 @@ function ReqDetail({
   }, [req.id, req.latestValidationRunId, req.validationOutdated]);
 
   useEffect(() => setSelectedIssueIds(new Set()), [req.id, req.latestValidationRunId]);
+  useEffect(() => setHistoricalIssuesOpen(false), [req.id]);
 
   useEffect(() => () => validationControllerRef.current?.abort(), []);
+  useEffect(() => {
+    if (!validValidationId(focusIssueId)) return;
+    const issue = validationIssues.find(item => item.id === focusIssueId && (!contextRunId || item.source_analysis_run_id === contextRunId));
+    if (!issue) return;
+    if (!req.latestValidationRunId || issue.source_analysis_run_id !== req.latestValidationRunId) {
+      setHistoricalIssuesOpen(true);
+    }
+    setExpandedIssues(current => new Set([...current, issue.id]));
+    const card = document.getElementById(`validation-issue-${issue.id}`);
+    card?.scrollIntoView({ block: "center", behavior: "smooth" });
+    card?.focus({ preventScroll: true });
+  }, [focusIssueId, contextRunId, validationIssues, req.latestValidationRunId]);
+  useEffect(() => {
+    if (!historicalIssuesOpen || !validValidationId(focusIssueId)) return;
+    const issue = validationIssues.find(item => item.id === focusIssueId && (!contextRunId || item.source_analysis_run_id === contextRunId));
+    if (!issue) return;
+    const card = document.getElementById(`validation-issue-${issue.id}`);
+    card?.scrollIntoView({ block: "center", behavior: "smooth" });
+    card?.focus({ preventScroll: true });
+  }, [historicalIssuesOpen, focusIssueId, contextRunId, validationIssues]);
+  const beginEdit = () => {
+    setSaveConflict(null); setEditETag(req.contentETag); setEditTitle(req.title);
+    setEditDesc(req.description); setEditType(req.type); setEditing(true);
+  };
+
 
   // Modal state
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -222,8 +260,14 @@ function ReqDetail({
     (item) => item.evidence_origin === "GROUPING_EVIDENCE",
   );
   const openHighIssues = validationIssues.filter((issue) => issue.severity === "HIGH" && issue.status === "OPEN");
-  const openIssueCount = validationIssues.filter((issue) => issue.status === "OPEN").length;
-  const issueCount = validationIssues.length;
+  // Presentation only: preserve the existing approval guard and all source records.
+  const latestIssues = req.latestValidationRunId
+    ? validationIssues.filter(issue => issue.source_analysis_run_id === req.latestValidationRunId)
+    : [];
+  const currentIssues = [...latestIssues.filter(issue => issue.status === "OPEN"), ...latestIssues.filter(issue => issue.status !== "OPEN")];
+  const historicalIssues = validationIssues.filter(issue => !req.latestValidationRunId || issue.source_analysis_run_id !== req.latestValidationRunId);
+  const openIssueCount = currentIssues.filter((issue) => issue.status === "OPEN").length;
+  const issueCount = currentIssues.length;
   const independentValidationEvidence = req.validationEvidence.filter(
     (item: RequirementValidationEvidenceDto) =>
       item.evidence_origin === "VALIDATION_EVIDENCE"
@@ -377,6 +421,159 @@ function ReqDetail({
     });
   };
 
+  const renderValidationIssue = (issue: RequirementIssueDto) => {
+    const isHistorical = !req.latestValidationRunId || issue.source_analysis_run_id !== req.latestValidationRunId;
+    const ss =
+      issue.severity === "HIGH"
+        ? { bg: "#FEF2F2", color: "#DC2626" }
+        : issue.severity === "MEDIUM"
+        ? { bg: "#FEF3C7", color: "#D97706" }
+        : { bg: "#EFF6FF", color: "#1E3A8A" };
+    const expanded = expandedIssues.has(issue.id);
+    const hasMore = !!(issue.suggestion || issue.suggested_change || issue.suggested_requirement || issue.confidence !== null);
+    const isClosed = issue.status !== "OPEN";
+    const borderColor = isHistorical || isClosed
+      ? "#E2E8F0"
+      : issue.severity === "HIGH"
+      ? "#FCA5A5"
+      : "#FDE68A";
+    const severityLabel = issue.severity === "HIGH" ? tr.common.high : issue.severity === "MEDIUM" ? tr.common.medium : tr.common.low;
+    return (
+      <div
+        key={issue.id}
+        id={`validation-issue-${issue.id}`}
+        tabIndex={-1}
+        data-validation-issue={issue.id}
+        className="rounded-lg p-3.5 focus:outline focus:outline-2 focus:outline-blue-500"
+        style={{
+          background: isHistorical || isClosed ? "#F8FAFC" : "#FFF",
+          border: `1px solid ${borderColor}`,
+          opacity: isHistorical || isClosed ? 0.8 : 1,
+        }}
+      >
+        <div className="flex items-center gap-2 mb-2 flex-wrap">
+          {!readOnly && !isHistorical && !isClosed && !req.validationOutdated && issue.source_analysis_run_id === req.latestValidationRunId && (
+            <input
+              type="checkbox"
+              aria-label={issueTypeLabel(issue.issue_type, tr)}
+              checked={selectedIssueIds.has(issue.id)}
+              onChange={(event) => setSelectedIssueIds((current) => {
+                const next = new Set(current);
+                if (event.target.checked) next.add(issue.id); else next.delete(issue.id);
+                return next;
+              })}
+            />
+          )}
+          <span
+            className="px-1.5 py-0.5 rounded"
+            style={{
+              background: ss.bg,
+              color: ss.color,
+              fontSize: "10px",
+              fontWeight: 700,
+            }}
+          >
+            {severityLabel}
+          </span>
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: "#64748B",
+              fontFamily: "var(--font-mono)",
+              letterSpacing: "0.03em",
+            }}
+          >
+            {issueTypeLabel(issue.issue_type, tr)}
+          </span>
+          {isClosed && (
+            <span
+              className="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full"
+              style={{
+                background: "#DCFCE7",
+                color: "#059669",
+                fontSize: "10px",
+                fontWeight: 600,
+              }}
+            >
+              {issue.status === "RESOLVED" ? tr.requirements.resolvedBadge : tr.requirements.dismissedBadge}
+            </span>
+          )}
+        </div>
+
+        <div className="mb-3 space-y-1 break-all text-xs text-slate-600">
+          <p className="font-semibold">{isHistorical ? "Issue lịch sử — không phải kết quả CURRENT" : req.validationOutdated ? "Lần Validation mới nhất — OUTDATED" : "Issue của Validation hiện tại — CURRENT"}</p>
+          {validValidationId(issue.source_analysis_run_id) ? <Link className="text-blue-800 underline" to={validationRequirementPath(projectId, req.id, null, issue.source_analysis_run_id) + "#validation-history"}>AnalysisRun: {issue.source_analysis_run_id}</Link> : <p>AnalysisRun: chưa có thông tin nguồn; không xác minh là Issue hiện tại.</p>}
+          {isHistorical && <p>Trạng thái hiện ghi nhận: {issue.status}. Gợi ý cũ chỉ để truy vết; xem snapshot AnalysisRun để biết kết quả nguyên bản.</p>}
+        </div>
+        <ValidationIssueGuidance historical={isHistorical} issue={{ problematicText: issue.evidence, reason: issue.description, severity: issue.severity, suggestion: issue.suggestion, suggestedChange: issue.suggested_change, suggestedRequirement: issue.suggested_requirement }} />
+
+        {hasMore && (
+          <button
+            onClick={() => toggleIssue(issue.id)}
+            className="flex items-center gap-1 mt-1.5 hover:opacity-70 transition-opacity"
+            style={{ fontSize: "11px", color: "#64748B" }}
+          >
+            <ChevronDown
+              size={12}
+              style={{
+                transform: expanded ? "rotate(180deg)" : "none",
+                transition: "transform 0.15s",
+              }}
+            />
+            {expanded ? tr.requirements.showLess : tr.requirements.showMore}
+          </button>
+        )}
+
+        {expanded && (
+          <div className="mt-2 space-y-2">
+            {issue.suggested_requirement && <button onClick={() => void navigator.clipboard?.writeText(issue.suggested_requirement ?? "")} className="text-[10px] font-semibold text-emerald-800 hover:underline">{tr.requirements.copySuggestion}</button>}
+            {(() => {
+              const issueConfidence = getConfidenceDisplay(issue.confidence);
+              return (
+                <p style={{ fontSize: "11.5px", color: "#64748B" }}>
+                  {tr.requirements.confidence}: {issueConfidence.percentage === null
+                    ? "N/A"
+                    : `${confidenceLabel(issueConfidence.level, tr)} (${issueConfidence.percentage}%)`}
+                </p>
+              );
+            })()}
+            {!readOnly && !isHistorical && !isClosed && (
+              <div className="flex gap-2 pt-1 flex-wrap">
+                {issue.suggested_requirement && !req.validationOutdated && issue.source_analysis_run_id === req.latestValidationRunId && (
+                  <button
+                    disabled={actionBusy}
+                    onClick={() => applySingleSuggestion(issue)}
+                    className="rounded-md px-2 py-1 text-white disabled:opacity-60"
+                    style={{ background: "#1E3A8A", fontSize: "11px" }}
+                  >
+                    {tr.requirements.applySuggestion}
+                  </button>
+                )}
+                <button
+                  disabled={actionBusy}
+                  onClick={() => void onTransitionIssue(issue.id, "resolve")}
+                  className="rounded-md px-2 py-1 text-white disabled:opacity-60"
+                  style={{ background: "#059669", fontSize: "11px" }}
+                >
+                  {tr.requirements.resolve}
+                </button>
+                <button
+                  disabled={actionBusy}
+                  onClick={() => void onTransitionIssue(issue.id, "dismiss")}
+                  className="rounded-md border px-2 py-1 disabled:opacity-60"
+                  style={{ borderColor: "var(--border)", color: "#64748B", fontSize: "11px" }}
+                >
+                  {tr.requirements.dismiss}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="px-6 py-5 max-w-7xl mx-auto">
@@ -436,7 +633,19 @@ function ReqDetail({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-5">
+        <section data-validation-next-steps className="mb-5 space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4" aria-label="Quy trình chỉnh sửa sau Validation">
+          <h3 className="text-sm font-semibold text-blue-950">Xem Issue → BA chỉnh sửa → Lưu → Validation lại → Kiểm tra kết quả</h3>
+          <p role="status" className="text-sm text-blue-950">{!req.latestValidationRunId ? "Chưa có Validation: cần chạy Validation trước khi Approve." : req.validationOutdated ? "Validation OUTDATED: nội dung hiện tại chưa được xác minh. Chạy Validation lại trước khi Approve." : "Kết quả Validation hiện tại: CURRENT. Kiểm tra các Issue còn tồn tại và chính sách phê duyệt."}</p>
+          {contextRunId && contextRunId !== req.latestValidationRunId && <p className="text-xs text-amber-900">Bạn mở từ một lần chạy lịch sử. Xem snapshot bên dưới; không áp dụng gợi ý cũ như kết quả CURRENT.</p>}
+          <p className="text-xs text-slate-700">Gợi ý AI chỉ để BA xem xét. Lưu không tự Validate, đóng Issue hay Approve. Với HIGH Issue OPEN trong kết quả CURRENT, vẫn cần xác nhận rủi ro và nhập lý do theo Approval Gate.</p>
+          {readOnly ? <p className="text-xs">Bạn chỉ có quyền đọc. Cần EDITOR/OWNER để chỉnh sửa và chạy Validation.</p> : <div className="flex flex-wrap items-center gap-3">
+            {(req.status === "Draft" || req.status === "Needs Review") && <button className="rounded border border-blue-300 bg-white px-3 py-2 text-xs font-semibold" disabled={editing || actionBusy} onClick={beginEdit}>Chỉnh sửa Requirement</button>}
+            <button className="rounded bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={editing || actionBusy || validationStatus === "running"} onClick={() => void handleRunValidation()}>Chạy Validation lại</button>
+            {editing && <span className="text-xs">Lưu hoặc hủy bản nháp trước khi chạy Validation.</span>}
+            {req.status === "Approved" && <p className="text-xs">Requirement đã Approve: cần dùng Reopen theo nghiệp vụ trước khi chỉnh sửa.</p>}
+          </div>}
+        </section>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {/* ─── LEFT COLUMN ──────────────────────────────────────────────── */}
           <div className="rounded-lg border p-5" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
             {/* Badges row */}
@@ -567,7 +776,7 @@ function ReqDetail({
                 <>
                   {(req.status === "Draft" || req.status === "Needs Review") && (
                     <button
-                      onClick={() => { setSaveConflict(null); setEditETag(req.contentETag); setEditTitle(req.title); setEditDesc(req.description); setEditType(req.type); setEditing(true); }}
+                      onClick={beginEdit}
                       disabled={actionBusy}
                       className="flex items-center gap-2 px-3.5 py-2 rounded-xl border hover:bg-gray-50 disabled:opacity-60 transition-colors"
                       style={{ borderColor: "var(--border)", fontSize: "13px" }}
@@ -664,10 +873,11 @@ function ReqDetail({
                     </div>
                   )}
 
-                  {validationStatus === "complete" || validationStatus === "outdated" || validationStatus === "error" ? (
+                  {validationStatus === "complete" || validationStatus === "outdated" || validationStatus === "error" || historicalIssues.length > 0 ? (
                     <>
                       {/* Section A — Validation Summary */}
                       <div
+                        data-validation-summary
                         className="rounded-lg p-4"
                         style={{ background: "#EFF6FF", border: "1px solid #BFDBFE" }}
                       >
@@ -685,16 +895,16 @@ function ReqDetail({
                         </p>
                         <div className="flex items-center justify-between">
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#1E3A8A" }}>
-                            {validationStatus === "error" ? tr.requirements.validationFailed : validationStatus === "outdated" ? tr.requirements.validationOutdated : tr.requirements.validationComplete}
+                            {validationStatus === "error" ? tr.requirements.validationFailed : !req.latestValidationRunId ? "Chưa có lần Validation mới nhất được xác minh" : validationStatus === "outdated" ? tr.requirements.validationOutdated : tr.requirements.validationComplete}
                           </p>
                         </div>
                         <p style={{ fontSize: "12px", color: "#1E3A8A", marginTop: "4px" }}>
                           {validationStatus === "error"
                             ? validationError
-                            : issueCount === 0 ? tr.requirements.noIssuesSummary : `${tr.requirements.issuesSummary(issueCount)} — ${
-                                  validationIssues.filter((issue) => issue.severity === "HIGH").length
+                            : !req.latestValidationRunId ? "Các Issue chưa gắn được với kết quả mới nhất được giữ trong nhóm lịch sử/chưa xác minh nguồn." : issueCount === 0 ? tr.requirements.noIssuesSummary : `${tr.requirements.issuesSummary(issueCount)} — ${
+                                  currentIssues.filter((issue) => issue.severity === "HIGH").length
                                 } ${tr.common.high}, ${
-                                  validationIssues.filter((issue) => issue.severity === "MEDIUM").length
+                                  currentIssues.filter((issue) => issue.severity === "MEDIUM").length
                                 } ${tr.common.medium}`}
                         </p>
                       </div>
@@ -719,6 +929,7 @@ function ReqDetail({
                           <div className="mt-2 space-y-2">
                             {groupingValidationEvidence.map((item, index) => <div key={`${item.feedback_id}-${index}`} className="rounded-md border bg-white p-2 text-xs text-slate-700">
                               <p>{item.feedback_content ?? tr.requirements.validationEvidenceUnavailable}</p>
+                              <SourceEvidence projectId={projectId} subject={{ requirement_id: req.id, validation_run_id: req.latestValidationRunId ?? "", validation_feedback_id: item.feedback_id }} />
                               <p className="mt-1 text-[10.5px] text-slate-500">{tr.requirements.validationEvidenceStatus}: {feedbackStatusLabel(item.feedback_status, tr)}</p>
                             </div>)}
                           </div>
@@ -782,6 +993,7 @@ function ReqDetail({
                                   </div>
                                   <p className="mb-1 text-[10.5px] text-slate-500">{tr.requirements.validationEvidenceSnapshot}</p>
                                   <p style={{ fontSize: "12.5px", color: "#1E293B", lineHeight: 1.55 }}>{item.feedback_content ?? tr.requirements.validationEvidenceUnavailable}</p>
+                              <SourceEvidence projectId={projectId} subject={{ requirement_id: req.id, validation_run_id: req.latestValidationRunId ?? "", validation_feedback_id: item.feedback_id }} />
                                   <div className="mt-2 flex items-center gap-2 flex-wrap" style={{ fontSize: "10.5px", color: "#64748B" }}>
                                     <span>{tr.requirements.validationEvidenceStatus}: {feedbackStatusLabel(item.feedback_status, tr)}</span>
                                     <span style={{ color: "#CBD5E1" }}>•</span>
@@ -842,196 +1054,37 @@ function ReqDetail({
                             <p style={{ fontSize: "12.5px", color: "#B91C1C" }}>{issuesError}</p>
                             <button onClick={() => void onRetryIssues()} style={{ fontSize: "12px", color: "#1E3A8A", marginTop: "5px" }}>Retry</button>
                           </div>
-                        ) : issueCount === 0 ? (
+                        ) : (
+                          <>
+                          <section data-current-validation-issues className="space-y-2">
+                            <h4 className="text-sm font-semibold text-slate-800">{!req.latestValidationRunId ? "Chưa xác minh Issue hiện tại" : req.validationOutdated ? "Issue của lần Validation mới nhất — OUTDATED" : "Issue của Validation hiện tại — CURRENT"}</h4>
+                            <p className="text-xs text-slate-600">{req.validationOutdated ? "Nội dung đã thay đổi hoặc chưa xác minh được. Chạy Validation lại trước khi áp dụng gợi ý hay phê duyệt." : "Chỉ hiển thị Issue gắn với AnalysisRun Validation mới nhất; Issue đang mở được ưu tiên trước."}</p>
+                          {issueCount === 0 ? (
                           <div
                             className="rounded-lg p-4"
-                            style={{ background: "#F0FDF4", border: "1px solid #BBF7D0" }}
+                            style={{ background: req.latestValidationRunId && !req.validationOutdated ? "#F0FDF4" : "#F8FAFC", border: "1px solid #CBD5E1" }}
                           >
                             <div className="flex items-center gap-2">
-                              <CheckCircle size={14} style={{ color: "#059669" }} />
-                              <p style={{ fontSize: "13px", fontWeight: 500, color: "#059669" }}>
-                                {tr.requirements.noIssuesFound}
+                              {req.latestValidationRunId && !req.validationOutdated ? <CheckCircle size={14} style={{ color: "#059669" }} /> : <Info size={14} style={{ color: "#64748B" }} />}
+                              <p style={{ fontSize: "13px", fontWeight: 500, color: "#475569" }}>
+                                {req.latestValidationRunId ? "Không có Issue gắn với lần Validation mới nhất." : "Không đủ provenance để coi Issue nào là CURRENT."}
                               </p>
                             </div>
                           </div>
                         ) : (
                           <div className="space-y-2">
-                            {validationIssues.map((issue) => {
-                              const ss =
-                                issue.severity === "HIGH"
-                                  ? { bg: "#FEF2F2", color: "#DC2626" }
-                                  : issue.severity === "MEDIUM"
-                                  ? { bg: "#FEF3C7", color: "#D97706" }
-                                  : { bg: "#EFF6FF", color: "#1E3A8A" };
-                              const expanded = expandedIssues.has(issue.id);
-                              const hasMore = !!(issue.suggestion || issue.suggested_change || issue.suggested_requirement || issue.confidence !== null);
-                              const isClosed = issue.status !== "OPEN";
-                              const borderColor = isClosed
-                                ? "#E2E8F0"
-                                : issue.severity === "HIGH"
-                                ? "#FCA5A5"
-                                : "#FDE68A";
-                              const severityLabel = issue.severity === "HIGH" ? tr.common.high : issue.severity === "MEDIUM" ? tr.common.medium : tr.common.low;
-                              return (
-                                <div
-                                  key={issue.id}
-                                  className="rounded-lg p-3.5"
-                                  style={{
-                                    background: isClosed ? "#F8FAFC" : "#FFF",
-                                    border: `1px solid ${borderColor}`,
-                                    opacity: isClosed ? 0.8 : 1,
-                                  }}
-                                >
-                                  <div className="flex items-center gap-2 mb-2 flex-wrap">
-                                    {!readOnly && !isClosed && !req.validationOutdated && issue.source_analysis_run_id === req.latestValidationRunId && (
-                                      <input
-                                        type="checkbox"
-                                        aria-label={issueTypeLabel(issue.issue_type, tr)}
-                                        checked={selectedIssueIds.has(issue.id)}
-                                        onChange={(event) => setSelectedIssueIds((current) => {
-                                          const next = new Set(current);
-                                          if (event.target.checked) next.add(issue.id); else next.delete(issue.id);
-                                          return next;
-                                        })}
-                                      />
-                                    )}
-                                    <span
-                                      className="px-1.5 py-0.5 rounded"
-                                      style={{
-                                        background: ss.bg,
-                                        color: ss.color,
-                                        fontSize: "10px",
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      {severityLabel}
-                                    </span>
-                                    <span
-                                      style={{
-                                        fontSize: "10.5px",
-                                        fontWeight: 600,
-                                        color: "#64748B",
-                                        fontFamily: "var(--font-mono)",
-                                        letterSpacing: "0.03em",
-                                      }}
-                                    >
-                                      {issueTypeLabel(issue.issue_type, tr)}
-                                    </span>
-                                    {isClosed && (
-                                      <span
-                                        className="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full"
-                                        style={{
-                                          background: "#DCFCE7",
-                                          color: "#059669",
-                                          fontSize: "10px",
-                                          fontWeight: 600,
-                                        }}
-                                      >
-                                        {issue.status === "RESOLVED" ? tr.requirements.resolvedBadge : tr.requirements.dismissedBadge}
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  {issue.evidence && (
-                                    <div
-                                      className="rounded px-2 py-1 mb-2"
-                                      style={{ background: "#F8FAFC", border: "1px solid var(--border)" }}
-                                    >
-                                      <p style={{ fontSize: "12px", color: "#64748B", lineHeight: 1.5 }}>
-                                        {issue.evidence}
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  <p
-                                    style={{
-                                      fontSize: "12.5px",
-                                      color: isClosed ? "#64748B" : "#1E293B",
-                                      lineHeight: 1.55,
-                                    }}
-                                  >
-                                    {issue.description}
-                                  </p>
-
-                                  {hasMore && (
-                                    <button
-                                      onClick={() => toggleIssue(issue.id)}
-                                      className="flex items-center gap-1 mt-1.5 hover:opacity-70 transition-opacity"
-                                      style={{ fontSize: "11px", color: "#64748B" }}
-                                    >
-                                      <ChevronDown
-                                        size={12}
-                                        style={{
-                                          transform: expanded ? "rotate(180deg)" : "none",
-                                          transition: "transform 0.15s",
-                                        }}
-                                      />
-                                      {expanded ? tr.requirements.showLess : tr.requirements.showMore}
-                                    </button>
-                                  )}
-
-                                  {expanded && (
-                                    <div className="mt-2 space-y-2">
-                                      {issue.suggested_change && <div className="rounded-md border border-blue-100 bg-blue-50 p-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-800">{tr.requirements.suggestedChange}</p><p className="mt-1 text-xs leading-5 text-blue-900">{issue.suggested_change}</p></div>}
-                                      {issue.suggested_requirement && <div className="rounded-md border border-emerald-100 bg-emerald-50 p-2"><div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">{tr.requirements.suggestedRequirement}</p><button onClick={() => void navigator.clipboard?.writeText(issue.suggested_requirement ?? "")} className="text-[10px] font-semibold text-emerald-800 hover:underline">{tr.requirements.copySuggestion}</button></div><p className="mt-1 text-xs leading-5 text-emerald-900">{issue.suggested_requirement}</p></div>}
-                                      {issue.suggestion && (
-                                        <p
-                                          style={{
-                                            fontSize: "12px",
-                                            color: "#64748B",
-                                            lineHeight: 1.55,
-                                            fontStyle: "italic",
-                                          }}
-                                        >
-                                          {issue.suggestion}
-                                        </p>
-                                      )}
-                                      {(() => {
-                                        const issueConfidence = getConfidenceDisplay(issue.confidence);
-                                        return (
-                                          <p style={{ fontSize: "11.5px", color: "#64748B" }}>
-                                            {tr.requirements.confidence}: {issueConfidence.percentage === null
-                                              ? "N/A"
-                                              : `${confidenceLabel(issueConfidence.level, tr)} (${issueConfidence.percentage}%)`}
-                                          </p>
-                                        );
-                                      })()}
-                                      {!readOnly && !isClosed && (
-                                        <div className="flex gap-2 pt-1 flex-wrap">
-                                          {issue.suggested_requirement && !req.validationOutdated && issue.source_analysis_run_id === req.latestValidationRunId && (
-                                            <button
-                                              disabled={actionBusy}
-                                              onClick={() => applySingleSuggestion(issue)}
-                                              className="rounded-md px-2 py-1 text-white disabled:opacity-60"
-                                              style={{ background: "#1E3A8A", fontSize: "11px" }}
-                                            >
-                                              {tr.requirements.applySuggestion}
-                                            </button>
-                                          )}
-                                          <button
-                                            disabled={actionBusy}
-                                            onClick={() => void onTransitionIssue(issue.id, "resolve")}
-                                            className="rounded-md px-2 py-1 text-white disabled:opacity-60"
-                                            style={{ background: "#059669", fontSize: "11px" }}
-                                          >
-                                            {tr.requirements.resolve}
-                                          </button>
-                                          <button
-                                            disabled={actionBusy}
-                                            onClick={() => void onTransitionIssue(issue.id, "dismiss")}
-                                            className="rounded-md border px-2 py-1 disabled:opacity-60"
-                                            style={{ borderColor: "var(--border)", color: "#64748B", fontSize: "11px" }}
-                                          >
-                                            {tr.requirements.dismiss}
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+                            {currentIssues.map(renderValidationIssue)}
                           </div>
+                          )}
+                          </section>
+                          {historicalIssues.length > 0 && <section data-historical-validation-issues className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                            <button type="button" className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-slate-700" aria-expanded={historicalIssuesOpen} aria-controls={`historical-validation-issues-${req.id}`} onClick={() => setHistoricalIssuesOpen(value => !value)}>
+                              <span>Issue lịch sử / đã giải quyết / chưa xác minh nguồn ({historicalIssues.length})</span><ChevronDown size={14} className={historicalIssuesOpen ? "rotate-180" : ""} />
+                            </button>
+                            <p className="mt-2 text-xs text-slate-600">Các Issue này không thuộc lần Validation mới nhất. Gợi ý cũ chỉ để truy vết, không coi là đề xuất đang có hiệu lực. Trạng thái dưới đây là trạng thái Issue hiện lưu; kết quả nguyên bản nằm trong snapshot AnalysisRun.</p>
+                            {historicalIssuesOpen && <div id={`historical-validation-issues-${req.id}`} className="mt-3 space-y-2">{historicalIssues.map(renderValidationIssue)}</div>}
+                          </section>}
+                          </>
                         )}
                         {selectedIssueIds.size > 0 && (
                           <div className="sticky bottom-2 z-10 mt-3 flex items-center justify-between gap-2 rounded-lg border bg-white p-3 shadow-md" style={{ borderColor: "#BFDBFE" }}>
@@ -1077,6 +1130,8 @@ function ReqDetail({
             />
           </div>
         </div>
+        <SourceEvidence projectId={projectId} subject={{ requirement_id: req.id }} />
+        <RequirementValidationHistory projectId={projectId} requirementId={req.id} latestRunId={req.latestValidationRunId} outdated={req.validationOutdated} refreshToken={`${req.contentETag}/${req.latestValidationRunId}/${reviewHistoryRefreshToken}`} />
         <RequirementVersionHistory projectId={projectId} requirementId={req.id} refreshToken={`${req.contentETag}/${reviewHistoryRefreshToken}`} />
       </div>
 
@@ -1093,6 +1148,7 @@ function ReqDetail({
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-700">{tr.requirements.suggestedRequirement}</p>
               <textarea value={revisionDraft} onChange={(event) => setRevisionDraft(event.target.value)} rows={5} className="w-full rounded-md border p-3 text-sm leading-6 outline-none" style={{ borderColor: "#A7F3D0" }} />
               <p className="mt-1 text-[11px] text-slate-500">{tr.requirements.editMore}</p>
+              <p className="mt-1 text-xs text-slate-600">Đây là bản nháp để BA xem và chỉnh sửa trước khi lưu. Lưu không tự giải quyết Issue, chạy Validation hoặc Approve; cần đối chiếu nguồn và thay các placeholder còn thiếu.</p>
             </div>
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-700">{tr.requirements.addressedIssues}</p>
@@ -1445,7 +1501,7 @@ export function Requirements({
         type: toRequirementTypeDto(createForm.type),
         need_ids: createForm.relatedNeedId ? [createForm.relatedNeedId] : [],
         source_type: createForm.sourceOption || "MANUAL",
-        source_reference: createForm.sourceRef.trim() || null,
+        ...(createForm.sourceRef ? { source_document_id: createForm.sourceRef } : {}),
         additional_context: createForm.context.trim() || null,
       });
       setShowCreate(false);
@@ -1939,11 +1995,7 @@ export function Requirements({
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Source Reference <span style={{ fontSize: "11px", color: "#94A3B8" }}>(optional)</span></label>
-                <input type="text" value={createForm.sourceRef} onChange={(e) => setCreateForm(f => ({ ...f, sourceRef: e.target.value }))}
-                  placeholder="e.g. SEC-POL-004"
-                  className="w-full rounded-md border px-3 py-2 outline-none"
-                  style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
+                <SourceDocumentPicker projectId={projectId} value={createForm.sourceRef} onChange={id => setCreateForm(f => ({ ...f, sourceRef: id }))} />
               </div>
               <div>
                 <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Related User Need <span style={{ fontSize: "11px", color: "#94A3B8" }}>(optional)</span></label>

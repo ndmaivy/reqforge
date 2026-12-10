@@ -44,14 +44,20 @@ class ContradictionEvidence(BaseModel):
 class ContradictionPair(BaseModel):
     feedback_a: ContradictionFeedback
     feedback_b: ContradictionFeedback
-    reason_code: Literal["OPPOSITE_REQUEST", "ENABLE_DISABLE"]
-    evidence_a: ContradictionEvidence
-    evidence_b: ContradictionEvidence
-    assessment: Literal["HEURISTIC_NEEDS_BA_REVIEW"] = "HEURISTIC_NEEDS_BA_REVIEW"
+    reason_code: Literal["OPPOSITE_REQUEST", "ENABLE_DISABLE", "SEMANTIC_OPPOSITION"]
+    evidence_a: ContradictionEvidence | None = None
+    evidence_b: ContradictionEvidence | None = None
+    assessment: Literal["HEURISTIC_NEEDS_BA_REVIEW", "LLM_SUGGESTION_NEEDS_BA_REVIEW"] = (
+        "HEURISTIC_NEEDS_BA_REVIEW"
+    )
+    detection_source: Literal["RULE", "LLM"] = "RULE"
+    llm_result: dict | None = None
     review: dict | None = None
 
 
 class ContradictionResponse(ListResponse[ContradictionPair]):
+    llm_detection_enabled: bool = False
+    external_processing_required: bool = False
     algorithm_version: str = ALGORITHM_VERSION
     scope: Literal["NON_ARCHIVED_PROJECT_FEEDBACK"] = "NON_ARCHIVED_PROJECT_FEEDBACK"
     scanned_feedback_count: int
@@ -259,8 +265,9 @@ def ranked_pairs(items: list[Feedback], page: int, page_size: int, resolved_pair
 
 
 class ContradictionService:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, llm_enabled=False, external_required=False):
         self.session = session
+        self.llm_enabled, self.external_required = llm_enabled, external_required
 
     def list(self, project_id: UUID, user_id: UUID, page: int, page_size: int):
         ProjectService(self.session).get(project_id, user_id)
@@ -285,18 +292,101 @@ class ContradictionService:
             if case.status == "RESOLVED"
         }
         pairs, total, recognized, pending_count = ranked_pairs(items, page, page_size, resolved)
+        if self.llm_enabled:
+            pairs, total, pending_count = hybrid_page(
+                self.session,
+                project_id,
+                items,
+                resolved,
+                page,
+                page_size,
+                pairs,
+                total,
+                pending_count,
+            )
         by_pair = {(case.feedback_a_id, case.feedback_b_id): case for case in cases}
         from app.modules.feedback.conflict_reviews import ConflictReviewService
 
-        reviews = ConflictReviewService(self.session)
+        reviews = ConflictReviewService(self.session, self.llm_enabled)
         for pair in pairs:
             case = by_pair.get((pair.feedback_a.id, pair.feedback_b.id))
             if case is not None:
                 pair.review = reviews._metadata(case)
         return ContradictionResponse(
+            llm_detection_enabled=self.llm_enabled,
+            external_processing_required=self.external_required,
             data=pairs,
             meta={"page": page, "page_size": page_size, "total": total},
             scanned_feedback_count=len(items),
             recognized_feedback_count=recognized,
             pending_pair_count=pending_count,
         )
+
+
+def llm_pair(items_by_id, result):
+    return ContradictionPair(
+        **{
+            f"feedback_{side}": ContradictionFeedback(
+                id=item.id,
+                content=item.content,
+                status=item.status,
+                excluded=item.exclusion is not None,
+            )
+            for side, item in (
+                ("a", items_by_id[result["a_id"]]),
+                ("b", items_by_id[result["b_id"]]),
+            )
+        },
+        reason_code="SEMANTIC_OPPOSITION",
+        assessment="LLM_SUGGESTION_NEEDS_BA_REVIEW",
+        detection_source="LLM",
+        llm_result=result,
+    )
+
+
+def hybrid_page(session, project_id, items, resolved, page, size, rules, total, pending):
+    """Insert persisted LLM-only pairs by rank without materializing rule N² pairs."""
+    from app.modules.feedback.contradiction_candidates import feedback_text
+    from app.modules.feedback.hybrid_detection import current_llm_results, rule_opposes
+
+    by_id = {str(item.id): item for item in items}
+    extra = [
+        llm_pair(by_id, result)
+        for (a, b), result in current_llm_results(session, project_id, items).items()
+        if not rule_opposes(feedback_text(by_id[a]), feedback_text(by_id[b]))
+    ]
+    if not extra:
+        return rules, total, pending
+
+    def key(pair):
+        a, b = pair.feedback_a.id.int, pair.feedback_b.id.int
+        return ((a, b) in resolved, a, b)
+
+    extra.sort(key=key)
+    positions, cache = {}, {}
+    for i, pair in enumerate(extra):
+        lo, hi = 0, total
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if mid not in cache:
+                cache[mid] = key(ranked_pairs(items, mid + 1, 1, resolved)[0][0])
+            if cache[mid] < key(pair):
+                lo = mid + 1
+            else:
+                hi = mid
+        positions[lo + i] = pair
+    offset = (page - 1) * size
+    combined_total = total + len(extra)
+    new_pending = pending + sum(not key(pair)[0] for pair in extra)
+    if offset >= combined_total:
+        return [], combined_total, new_pending
+    rule_start = offset - sum(pos < offset for pos in positions)
+    first_page = rule_start // size + 1
+    window = ranked_pairs(items, first_page, size, resolved)[0]
+    window += ranked_pairs(items, first_page + 1, size, resolved)[0]
+    iterator = iter(window[rule_start % size :])
+    output = [
+        positions[pos] if pos in positions else next(iterator)
+        for pos in range(offset, min(offset + size, combined_total))
+    ]
+    return output, combined_total, new_pending

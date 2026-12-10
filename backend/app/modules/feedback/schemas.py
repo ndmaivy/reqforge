@@ -139,6 +139,8 @@ class FeedbackResponse(BaseModel):
     content: str
     source: str | None
     source_metadata: FeedbackSourceMetadata | None = None
+    source_metadata_editable: bool | None = None
+    source_metadata_edit_block_reason: str | None = None
     user_segment: str | None
     context: str | None
     notes: str | None

@@ -6,6 +6,7 @@ from app.modules.analysis.need_matching.router import router as matching_router
 from app.modules.analysis.router import project_router as project_analysis_router
 from app.modules.analysis.router import router as analysis_router
 from app.modules.auth.router import router as auth_router
+from app.modules.documents.router import router as documents_router
 from app.modules.feedback.router import project_router as project_feedback_router
 from app.modules.feedback.router import router as feedback_router
 from app.modules.needs.router import analytics_router as needs_analytics_router
@@ -24,6 +25,7 @@ from app.modules.review_decisions.statistics_router import (
 
 api_router = APIRouter()
 api_router.include_router(auth_router)
+api_router.include_router(documents_router)
 api_router.include_router(projects_router)
 api_router.include_router(public_form_project_router)
 api_router.include_router(public_feedback_router)

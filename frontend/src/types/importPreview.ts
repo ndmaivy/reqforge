@@ -7,6 +7,7 @@ export interface ImportPreviewRow {
   selected: boolean;
 }
 export interface ImportPreviewDto {
+  document_id?: string | null;
   preview_token: string; filename: string; format: "CSV" | "XLSX" | "DOCX" | "PDF";
   expires_at: string; rows: ImportPreviewRow[]; warnings: string[]; extraction_version: string;
 }

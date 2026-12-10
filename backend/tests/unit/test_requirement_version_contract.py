@@ -24,7 +24,9 @@ def test_migration_graph_and_postgres_sql_without_connecting():
     config = Config()
     config.set_main_option("script_location", str(root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["20261123_0017"]
+    assert scripts.get_heads() == ["20261208_0019"]
+    assert scripts.get_revision("20261208_0019").down_revision == "20261130_0018"
+    assert scripts.get_revision("20261130_0018").down_revision == "20261123_0017"
     assert scripts.get_revision("20261123_0017").down_revision == "20261118_0016"
     assert scripts.get_revision("20261118_0016").down_revision == "20261117_0015"
     assert scripts.get_revision("20261117_0015").down_revision == "20261116_0014"

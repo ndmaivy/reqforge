@@ -22,12 +22,15 @@ let importRows, importFailure, importUndoBehavior, importMembers, importDetailFa
 let matchingGate;
 let eligibleNeedsFailure;
 let contradictionRows, contradictionFailure;
+let hybridEnabled = false, hybridExternal = false, hybridFailure = false;
 let conflictState, conflictEvents, conflictFailure;
 let conflictReason = "analysis_history";
 let exclusionRows, exclusionFailure, exclusionDetailFailure;
 let documentPreview, documentPreviewFailure, documentConfirmFailure, confirmedImports, confirmedPayload;
+let metadataSaveFailure = false;
 let versionRows, versionFailure, versionDetailFailure, versionCompareFailure, patchFailure, issueRows;
 let consistencyRows, findingTransitionFailure;
+let validationRuns, validationListFailure, validationDetailFailure;
 const originalFetch = globalThis.fetch;
 
 function project(id: string) {
@@ -60,12 +63,15 @@ beforeEach(() => {
   dom.window.localStorage.setItem("reqforge.access_token", "routing-test-token");
   dom.window.localStorage.setItem("reqforge.language", "VI");
   matchingRows = []; matchingFeedback = []; matchingNeeds = []; createdNeed = null;
+  metadataSaveFailure = false;
   projectRole = "OWNER"; matchingListFailure = 0; matchingDetailFailure = 0; resolveBehavior = "ok";
   feedbackAnalysisOutput = null; lastRunType = "validation"; matchingGate = null; eligibleNeedsFailure = 0;
   consistencyRows = []; findingTransitionFailure = 0;
+  validationRuns = []; validationListFailure = 0; validationDetailFailure = 0;
   versionRows = []; versionFailure = 0; versionDetailFailure = 0; versionCompareFailure = 0; patchFailure = 0; issueRows = [];
   feedbackFilterContract = "ingestion_v1";
   contradictionRows = []; contradictionFailure = 0;
+  hybridEnabled = false; hybridExternal = false; hybridFailure = false;
   conflictReason = "analysis_history";
   conflictState = null; conflictEvents = []; conflictFailure = 0;
   exclusionRows = []; exclusionFailure = 0; exclusionDetailFailure = 0;
@@ -87,6 +93,7 @@ beforeEach(() => {
     }
     if (path.endsWith("/feedback/import/confirm")) {
       if (documentConfirmFailure === "network") throw new TypeError("Connection lost");
+      if (documentConfirmFailure === "IMPORT_PREVIEW_INVALID") return response({ error: { code: "IMPORT_PREVIEW_INVALID", message: "Original preview rows were modified" } }, 422);
       if (documentConfirmFailure) return response({ error: { message: "Private SQL error" } }, documentConfirmFailure);
       const body = JSON.parse(init.body);
       if (confirmedPayload) assert.deepEqual(body, confirmedPayload, "Retry must reuse original token and payload");
@@ -108,6 +115,13 @@ beforeEach(() => {
         (!url.searchParams.get("decided_before") || new Date(row.decided_at) < new Date(url.searchParams.get("decided_before"))));
       const page = Number(url.searchParams.get("page") || 1);
       return response({ data: filtered.slice((page - 1) * 20, page * 20), meta: { page, page_size: 20, total: filtered.length } });
+    }
+    if (path.endsWith("/feedback/contradiction-detections")) {
+      assert.equal(method, "POST", "Detection must be explicit");
+      if (hybridFailure) throw new TypeError("Simulated network failure");
+      return response({ data: { id: "hybrid-run", status: "COMPLETED", results: [
+        { judgment: { relation: "UNCERTAIN" } }, { error_code: "DETECTION_TIMEOUT" },
+      ] } });
     }
     if (path.includes("/feedback/contradiction-reviews")) {
       if (path.endsWith("/preview")) return conflictState ? response({ data: conflictState }) : response({}, 404);
@@ -143,6 +157,7 @@ beforeEach(() => {
       if (contradictionFailure) return response({ error: { message: "Private SQL error must stay hidden" } }, contradictionFailure);
       const page = Number(url.searchParams.get("page") || 1), size = Number(url.searchParams.get("page_size") || 20);
       return response({ data: contradictionRows.slice((page - 1) * size, page * size),
+        llm_detection_enabled: hybridEnabled, external_processing_required: hybridExternal,
         meta: { page, page_size: size, total: contradictionRows.length },
         algorithm_version: "feedback_opposition_vi_en_v1", scope: "NON_ARCHIVED_PROJECT_FEEDBACK",
         scanned_feedback_count: 2, recognized_feedback_count: 2, pending_pair_count: contradictionRows.filter((pair) => pair.review?.status !== "RESOLVED").length });
@@ -246,7 +261,10 @@ beforeEach(() => {
       const row = matchingFeedback.find((item) => item.id === feedbackRoute[2] && item.project_id === feedbackRoute[1]);
       if (!row) return response({ error: { message: "Feedback not found" } }, 404);
       if (feedbackRoute[3] === "similar") return response({ data: [] });
-      if (method === "PATCH") Object.assign(row, JSON.parse(init.body));
+      if (method === "PATCH") {
+        if (metadataSaveFailure) return response({ error: { message: "Metadata is read-only after AI use" } }, 409);
+        Object.assign(row, JSON.parse(init.body));
+      }
       if (method === "POST" && feedbackRoute[3] === "archive") row.status = "ARCHIVED";
       return response({ data: row });
     }
@@ -284,6 +302,15 @@ beforeEach(() => {
     }
     const selectedMatchingNeed = matchingNeeds.find((item) => path.endsWith(`/needs/${item.id}`));
     if (selectedMatchingNeed && selectedMatchingNeed.id !== NEED) return response({ data: selectedMatchingNeed });
+    if (path.endsWith("/analysis-runs") && url.searchParams.has("requirement_id")) {
+      if (validationListFailure) return response({ error: { message: "Private history failure" } }, validationListFailure);
+      assert.equal(url.searchParams.get("requirement_id"), REQ);
+      const filtered = validationRuns.filter(run => run.project_id === path.match(/projects\/([^/]+)/)?.[1]);
+      const page = Number(url.searchParams.get("page")), size = Number(url.searchParams.get("page_size"));
+      return response({ data: filtered.slice((page-1)*size, page*size), meta: { page, page_size: size, total: filtered.length } });
+    }
+    const historyRun = validationRuns.find(run => path.endsWith(`/analysis-runs/${run.id}`));
+    if (historyRun) return validationDetailFailure ? response({}, validationDetailFailure) : response({ data: historyRun });
     if (path.endsWith("/analysis-runs") && lastRunType === "feedback") return response(list([{ id: RUN, project_id: P1, analysis_type: "FEEDBACK_ANALYSIS", status: "COMPLETED", output_json: feedbackAnalysisOutput, created_at: date, model: "stub" }]));
     if (path.endsWith(`/requirements/${REQ}/versions`)) {
       if (versionFailure) return response({ error: { message: "Internal SQL secret must stay hidden" } }, versionFailure);
@@ -325,12 +352,12 @@ beforeEach(() => {
     if (path.endsWith(`/needs/${NEED}`)) return denyDetail ? response({ error: { message: "Not found" } }, 404) : response({ data: need });
     if (path.endsWith(`/requirements/${REQ}/evidence`)) return response({ data: { requirement_id: REQ, needs: [], feedback: [] } });
     if (path.endsWith(`/requirements/${REQ}/issues`)) return response({ data: issueRows });
-    if (path.endsWith(`/analysis/requirements/${REQ}/validate`)) return response({ data: { analysis_run_id: RUN, status: "PENDING" } });
+    if (path.endsWith(`/analysis/requirements/${REQ}/validate`)) { requirement.validation_outdated = false; return response({ data: { analysis_run_id: RUN, status: "PENDING" } }); }
     if (path.endsWith(`/analysis-runs/${RUN}`) && lastRunType === "feedback") {
       matchingFeedback.forEach((item) => { item.status = "ANALYZED"; });
       return response({ data: { id: RUN, project_id: P1, analysis_type: "FEEDBACK_ANALYSIS", status: "COMPLETED", output_json: feedbackAnalysisOutput } });
     }
-    if (path.endsWith(`/analysis-runs/${RUN}`)) { requirement.validation_outdated = false; return response({ data: { id: RUN, project_id: P1, analysis_type: "REQUIREMENT_VALIDATION", status: "COMPLETED", output_json: { issues: [] } } }); }
+    if (path.endsWith(`/analysis-runs/${RUN}`)) return response({ data: { id: RUN, project_id: P1, subject_requirement_id: REQ, input_snapshot: { requirement_id: REQ }, created_at: date, analysis_type: "REQUIREMENT_VALIDATION", status: "COMPLETED", output_json: { issues: [] } } });
     if (path.endsWith(`/requirements/${REQ}/approve`)) { requirement.status = "APPROVED"; events.unshift(event("APPROVED", "NEEDS_REVIEW", "APPROVED")); return response({ data: requirement }); }
     if (path.endsWith(`/requirements/${REQ}/reject`)) { requirement.status = "REJECTED"; events.unshift(event("REJECTED", "NEEDS_REVIEW", "REJECTED")); return response({ data: requirement }); }
     if (path.endsWith(`/requirements/${REQ}/reopen`)) { requirement.status = "NEEDS_REVIEW"; requirement.validation_outdated = true; events.unshift(event("REOPENED", "APPROVED", "NEEDS_REVIEW")); return response({ data: requirement }); }
@@ -2558,6 +2585,28 @@ test("FILE cancel after preview creates no batch and all deselected/blank drafts
   assert.equal(requests.filter((r) => r.path.endsWith("/import/confirm")).length, 0);
 });
 
+test("FILE scanned PDF opts into local OCR and requires explicit row selection", async () => {
+  documentPreview.format = "PDF";
+  documentPreview.rows = [{
+    ...documentPreview.rows[0], selected: false,
+    location: { format: "PDF", page: 2 },
+    warnings: ["PDF_OCR_REVIEW", "PDF_OCR_LOW_QUALITY"],
+  }];
+  await openDocumentImport("scan.pdf");
+  await click(document.querySelector('[data-import-preview] input[type="checkbox"]'));
+  await extractDocument();
+  assert.equal(requests.find((r) => r.path.endsWith("/import/preview")).query, "?pdf_ocr=true");
+  assert.ok(text().includes("độ tin cậy thấp"));
+  assert.equal(button("Xác nhận Import").disabled, true);
+  assert.equal(confirmedImports, 0);
+  await click(document.querySelector('[data-import-preview-row="1"] input[type="checkbox"]'));
+  await change(document.querySelector('textarea[aria-label="Nội dung Feedback 1"]'), "Phản hồi đã sửa.");
+  await click(button("Xác nhận Import"));
+  await until(() => document.querySelector("[data-import-confirmed]"));
+  assert.deepEqual(confirmedPayload.edits, [{ row_id: "1", content: "Phản hồi đã sửa." }]);
+  assert.equal(confirmedPayload.original_rows[0].location.page, 2);
+});
+
 for (const status of [403,404,409,410,413,"network"]) test(`FILE confirm ${status} retains draft and never autosaves or re-previews`, async () => {
   await openDocumentImport(); await extractDocument();
   await change(document.querySelector('textarea[aria-label="Nội dung Feedback 1"]'), "Keep this BA draft.");
@@ -3031,6 +3080,7 @@ test("Recording feedback stores structured source fields separately from notes a
   await mount(`/projects/${P1}/feedback`);
   await until(() => button("Thêm phản hồi")); await click(button("Thêm phản hồi"));
   await until(() => document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'));
+  assert.ok(document.querySelector('[data-source-metadata-editor]').open, "Source fields are discoverable without expanding a hidden section");
   await change(document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'), "New source metadata feedback");
   await change(document.querySelector('[aria-label="Tên khảo sát"]'), "Survey May");
   await change(document.querySelector('[aria-label="Mã câu hỏi"]'), "Q-3");
@@ -3043,6 +3093,64 @@ test("Recording feedback stores structured source fields separately from notes a
   assert.equal(body.source, "Interview", "Metadata does not silently rewrite the source channel");
 });
 
+test("Gap4 NEW detail edits and clears source metadata through PATCH, preserving file origin", async () => {
+  setupFileOrigins();
+  const row = matchingFeedback[0]; row.status = "NEW";
+  row.source_metadata_editable = true;
+  row.source_metadata = { schema_version: 1, survey_name: "Original survey", question_code: "Q-1", reference_code: "REF-1" };
+  const originalOrigin = structuredClone(row.origin);
+  await mount(`/projects/${P1}/feedback`); await until(() => text().includes(row.content));
+  await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
+  assert.ok(document.querySelector('[data-feedback-detail] [data-source-metadata-editor]').open);
+  await change(document.querySelector('[aria-label="Tên khảo sát"]'), "Edited survey");
+  await change(document.querySelector('[aria-label="Mã tham chiếu nguồn"]'), "REF-EDIT");
+  await click(button("Lưu")); await until(() => !document.querySelector('[data-feedback-detail] textarea'));
+  assert.equal(row.source_metadata.survey_name, "Edited survey");
+  assert.equal(row.source_metadata.reference_code, "REF-EDIT");
+  assert.deepEqual(row.origin, originalOrigin);
+  assert.ok(text().includes("Edited survey"));
+  await click(button("Chỉnh sửa"));
+  for (const label of ["Tên khảo sát", "Mã câu hỏi", "Mã tham chiếu nguồn"]) await change(document.querySelector(`[aria-label="${label}"]`), "");
+  await click(button("Lưu")); await until(() => row.source_metadata === null);
+  assert.equal(requests.filter(r => r.method === "PATCH" && r.path.endsWith(`/feedback/${row.id}`)).at(-1).body.source_metadata, null);
+});
+
+test("Gap4 metadata draft survives rejection, Cancel restores source and consumed NEW stays read-only", async () => {
+  setupFileOrigins(); const row = matchingFeedback[0]; row.status = "NEW";
+  row.source_metadata_editable = true;
+  row.source_metadata = { schema_version: 1, question_code: "Q-ORIGINAL" };
+  await mount(`/projects/${P1}/feedback`); await until(() => text().includes(row.content));
+  await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
+  await change(document.querySelector('[aria-label="Mã câu hỏi"]'), "Q-DRAFT");
+  metadataSaveFailure = true;
+  await click(button("Lưu")); await until(() => text().includes("Metadata is read-only"));
+  assert.equal(document.querySelector('[aria-label="Mã câu hỏi"]').value, "Q-DRAFT");
+  assert.equal(row.source_metadata.question_code, "Q-ORIGINAL");
+  await click(button("Hủy")); await click(button("Chỉnh sửa"));
+  assert.equal(document.querySelector('[aria-label="Mã câu hỏi"]').value, "Q-ORIGINAL");
+  await React.act(async () => root.unmount()); root = null;
+  row.source_metadata_editable = false; metadataSaveFailure = false;
+  await mount(`/projects/${P1}/feedback`); await until(() => text().includes(row.content));
+  await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
+  assert.equal(document.querySelector('[data-feedback-detail] [data-source-metadata-editor]'), null);
+  assert.ok(text().includes("Metadata nguồn chỉ đọc"));
+});
+
+test("Gap3 Analysis separates Consistency findings from Validation issues", async () => {
+  includeRequirement = true;
+  setupConsistencyFinding();
+  issueRows = [{ id: "validation-only", requirement_id: REQ, issue_type: "MISSING_INFORMATION", severity: "HIGH", description: "Validation-only risk", status: "OPEN", source_analysis_run_id: RUN }];
+  requirement.issues = issueRows;
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => text().includes("Confirmed Need has no coverage") && text().includes("Validation-only risk"));
+  await click(button("All")); await click(button("Consistency Check"));
+  assert.ok(text().includes("Confirmed Need has no coverage"));
+  assert.ok(!text().includes("Validation-only risk"));
+  await click(button("Consistency Check")); await click(button("Requirement Validation"));
+  assert.ok(text().includes("Validation-only risk"));
+  assert.ok(!text().includes("Confirmed Need has no coverage"));
+});
+
 test("An older backend without dismiss-reason support cannot silently accept an unaudited dismiss", async () => {
   setupConsistencyFinding(); delete consistencyRows[0].resolution_note;
   await mount(`/projects/${P1}/analysis`);
@@ -3050,4 +3158,345 @@ test("An older backend without dismiss-reason support cannot silently accept an 
   assert.ok(button("Bỏ qua").disabled);
   assert.ok(button("Bỏ qua").title.includes("Backend chưa hỗ trợ"));
   assert.equal(requests.filter(row => row.path.endsWith('/dismiss')).length, 0);
+});
+
+test("Hybrid opens and refreshes without provider calls; explicit action requires external consent", async () => {
+  hybridEnabled = true; hybridExternal = true;
+  await openContradictions();
+  await until(() => button("Phát hiện thêm bằng AI"));
+  assert.ok(button("Phát hiện thêm bằng AI").disabled);
+  await click(button("Kiểm tra lại"));
+  await until(() => button("Phát hiện thêm bằng AI"));
+  assert.equal(requests.filter(r => r.path.endsWith("/contradiction-detections")).length, 0);
+  await click(document.querySelector("section[aria-label='Phát hiện bằng AI'] input[type='checkbox']"));
+  await click(button("Phát hiện thêm bằng AI"));
+  await until(() => text().includes("UNCERTAIN: 1"));
+  const posted = requests.filter(r => r.path.endsWith("/contradiction-detections"));
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].body.allow_external_processing, true);
+  assert.equal(typeof posted[0].body.idempotency_key, "string");
+  assert.ok(text().includes("Lỗi/chưa đánh giá: 1"));
+  assert.equal(requests.filter(r => r.path.endsWith("/contradiction-reviews/resolve")).length, 0);
+});
+
+test("Hybrid network retry reuses idempotency key and never auto retries", async () => {
+  hybridEnabled = true; hybridFailure = true;
+  await openContradictions(); await until(() => button("Phát hiện thêm bằng AI"));
+  await click(button("Phát hiện thêm bằng AI"));
+  await until(() => text().includes("Chưa xác nhận được kết quả"));
+  const first = requests.filter(r => r.path.endsWith("/contradiction-detections"));
+  assert.equal(first.length, 1);
+  hybridFailure = false;
+  await click(button("Phát hiện thêm bằng AI"));
+  await until(() => text().includes("UNCERTAIN: 1"));
+  const posts = requests.filter(r => r.path.endsWith("/contradiction-detections"));
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].body.idempotency_key, posts[1].body.idempotency_key);
+});
+
+test("Hybrid viewer cannot start detection and LLM evidence renders without fake rule evidence", async () => {
+  hybridEnabled = true; projectRole = "VIEWER";
+  const pair = contradictionFixture();
+  Object.assign(pair, { reason_code: "SEMANTIC_OPPOSITION", detection_source: "LLM",
+    assessment: "LLM_SUGGESTION_NEEDS_BA_REVIEW", evidence_a: null, evidence_b: null,
+    llm_result: { model: "fake-test-only", prompt_version: "prompt-v1", detection_version: "v1", run_id: "run",
+      judgment: { explanation: "OTP gián tiếp cần BA xác minh", opposition: "Có/không OTP",
+        evidence_a: [pair.feedback_a.content], evidence_b: [pair.feedback_b.content], assumptions: [] } } });
+  contradictionRows = [pair];
+  await openContradictions(); await until(() => contradictionPanel()?.querySelector("article"));
+  assert.ok(text().includes("OTP gián tiếp cần BA xác minh"));
+  assert.ok(text().includes("fake-test-only"));
+  assert.equal(button("Phát hiện thêm bằng AI"), undefined);
+  assert.equal(requests.filter(r => r.path.endsWith("/contradiction-detections")).length, 0);
+});
+
+
+for (const failure of ["IMPORT_PREVIEW_INVALID", 422]) test(`FILE confirm ${failure} distinguishes preview/selection errors from a damaged PDF and retains edits`, async () => {
+  documentPreview.format = "PDF";
+  documentPreview.rows[0].geometry = { trusted: true, width: 595, height: 842, rects: [[0.1, 0.2, 0.3, 0.4]] };
+  await openDocumentImport("01_text_vi.pdf"); await extractDocument();
+  await change(document.querySelector('textarea[aria-label="Nội dung Feedback 1"]'), "Keep reviewed text after 422.");
+  documentConfirmFailure = failure;
+  await click(button("Xác nhận Import"));
+  await until(() => document.querySelector('[data-import-preview] [role="alert"]'));
+  const alert = document.querySelector('[data-import-preview] [role="alert"]').textContent;
+  assert.ok(alert.includes("Bản nháp vẫn được giữ") || alert.includes("bản nháp vẫn được giữ"));
+  assert.ok(!alert.includes("Tài liệu bị lỗi, rỗng"));
+  if (failure === "IMPORT_PREVIEW_INVALID") assert.ok(alert.includes("Không thể xác minh dữ liệu Preview"));
+  assert.equal(document.querySelector('textarea[aria-label="Nội dung Feedback 1"]').value, "Keep reviewed text after 422.");
+  assert.equal(requests.filter(r => r.path.endsWith("/import/preview")).length, 1);
+  assert.equal(confirmedImports, 0);
+  documentConfirmFailure = null;
+  await click(button("Xác nhận Import"));
+  await until(() => document.querySelector("[data-import-confirmed]"));
+  assert.equal(confirmedImports, 1);
+  assert.deepEqual(confirmedPayload.original_rows[0].geometry, documentPreview.rows[0].geometry);
+  assert.equal(confirmedPayload.edits[0].content, "Keep reviewed text after 422.");
+});
+
+
+const HISTORY_OLD = "99999999-9999-4999-8999-999999999991";
+const VALIDATION_ISSUE = "99999999-9999-4999-8999-999999999992";
+function validationRunFixture(id = RUN, version = 2) {
+  return { id, project_id: P1, subject_requirement_id: REQ, analysis_type: "REQUIREMENT_VALIDATION", status: "COMPLETED", model: "controlled-test-only", created_at: date, completed_at: date,
+    input_snapshot: { requirement_id: REQ, requirement_version: { id: "version-"+version, version_number: version }, context: { requirement: { id: REQ, title: `SNAPSHOT V${version}`, description: `Content actually evaluated V${version}`, type: "FUNCTIONAL" } } },
+    output_json: { intent_preservation: "TEST_ONLY", evidence_strength: "TEST_ONLY", review_priority: "HIGH", issues: [{ type: "MISSING_INFORMATION", problematic_text: `Bad text V${version}`, reason: `Saved reason V${version}`, severity: "HIGH", suggestion: `Saved direction V${version}`, suggested_change: null, suggested_requirement: `Proposed only V${version}`, confidence: null }] } };
+}
+function setupValidationGuidance() {
+  includeRequirement = true;
+  issueRows = [{ id: VALIDATION_ISSUE, requirement_id: REQ, issue_type: "MISSING_INFORMATION", severity: "HIGH", status: "OPEN", evidence: "Problematic current text", description: "Current reason supplied by AI", suggestion: "Clarify the actor with BA", suggested_change: "Check source evidence", suggested_requirement: "Proposed current content", confidence: null, source_analysis_run_id: RUN }];
+  requirement.issues = issueRows;
+  validationRuns = [validationRunFixture(RUN, 2), validationRunFixture(HISTORY_OLD, 1)];
+}
+
+test("Phase2 guidance displays problematic text, reason and actual AI direction without auto edits", async () => {
+  setupValidationGuidance(); await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-validation-guidance]"));
+  const card = document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`);
+  for (const value of ["Problematic current text", "Current reason supplied by AI", "Clarify the actor with BA", "Check source evidence", "lưu", "Validation lại"]) assert.ok(card.textContent.includes(value));
+  assert.equal(requests.filter(r => r.method !== "GET").length, 0);
+  assert.ok(document.querySelector("[data-validation-next-steps]"));
+});
+test("Phase2 missing suggestion is explicit and does not reuse problematic text as a suggestion", async () => {
+  setupValidationGuidance(); Object.assign(issueRows[0], { suggestion: null, suggested_change: null, suggested_requirement: null });
+  await mount(`/projects/${P1}/requirements/${REQ}`); await until(() => document.querySelector("[data-validation-guidance]"));
+  assert.ok(document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`).textContent.includes("Chưa có gợi ý chỉnh sửa cụ thể từ AI"));
+});
+test("Phase2 Analysis handles whitespace-only suggestions as missing without inventing guidance", async () => {
+  setupValidationGuidance();
+  Object.assign(issueRows[0], { suggestion: "   ", suggested_change: " \n ", suggested_requirement: "  " });
+  await mount(`/projects/${P1}/analysis`);
+  await until(() => document.querySelector(`a[href*='validation_issue=${VALIDATION_ISSUE}']`));
+  assert.ok(text().includes("Chưa có gợi ý chỉnh sửa cụ thể từ AI."));
+  const link = [...document.querySelectorAll("a")].find(a => a.textContent === "Mở Requirement để chỉnh sửa");
+  await click(link);
+  await until(() => document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`));
+  assert.ok(document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`).textContent.includes("Chưa có gợi ý chỉnh sửa cụ thể từ AI"));
+  assert.equal(requests.filter(request => request.method !== "GET").length, 0);
+});
+test("Phase2 Analysis links preserve Project/Requirement/Issue/run and focus the correct issue", async () => {
+  setupValidationGuidance(); await mount(`/projects/${P1}/analysis`);
+  await until(() => document.querySelector(`a[href*='validation_issue=${VALIDATION_ISSUE}']`));
+  const link = [...document.querySelectorAll("a")].find(a => a.textContent === "Mở Requirement để chỉnh sửa");
+  assert.ok(link.href.includes(`/projects/${P1}/requirements/${REQ}`));
+  assert.ok(link.href.includes(`validation_run=${RUN}`));
+  await click(link);
+  await until(() => document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`));
+  assert.equal(dom.window.location.pathname, `/projects/${P1}/requirements/${REQ}`);
+  assert.equal(dom.window.document.activeElement.id, `validation-issue-${VALIDATION_ISSUE}`);
+  assert.ok(!requests.some(r => r.method !== "GET"));
+});
+test("Phase2 Unsupported Review opens detail and never changes BA review status", async () => {
+  setupValidationGuidance(); await mount(`/projects/${P1}/analysis`);
+  await until(() => button("Khoảng trống phủ sóng"));
+  await click(button("Khoảng trống phủ sóng"));
+  await until(() => [...document.querySelectorAll("a")].some(a => a.textContent?.trim() === "Review"));
+  const link = [...document.querySelectorAll("a")].find(a => a.textContent?.trim() === "Review");
+  await click(link); await until(() => dom.window.location.pathname.endsWith(`/requirements/${REQ}`));
+  assert.ok(!requests.some(r => r.method !== "GET"));
+  assert.equal(requirement.status, "NEEDS_REVIEW");
+});
+test("Phase2 history reads saved run issues, supports comparison and URL Back/Forward", async () => {
+  setupValidationGuidance();
+  await mount(`/projects/${P1}/requirements/${REQ}?validation_run=${HISTORY_OLD}`);
+  await until(() => document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`));
+  const old = document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`);
+  assert.ok(old.textContent.includes("Saved reason V1")); assert.ok(!old.textContent.includes("Current reason supplied by AI"));
+  await click(button("Giữ lần này để đối chiếu"));
+  const link = [...document.querySelectorAll("[data-validation-history] li button")].find(b => b.textContent.includes(RUN));
+  await click(link); await until(() => document.querySelector(`[data-validation-run-snapshot='${RUN}']`));
+  assert.ok(document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`));
+  assert.ok(document.querySelector(`[data-validation-run-snapshot='${RUN}']`).textContent.includes("Content actually evaluated V2"));
+  await React.act(async () => { dom.window.history.back(); await new Promise(r => setTimeout(r, 25)); });
+  await until(() => dom.window.location.search.includes(HISTORY_OLD));
+  await React.act(async () => { dom.window.history.forward(); await new Promise(r => setTimeout(r, 25)); });
+  await until(() => dom.window.location.search.includes(RUN));
+  assert.ok(!requests.some(r => r.method !== "GET"));
+});
+test("Phase2 legacy missing snapshot does not show the current issue as history", async () => {
+  setupValidationGuidance(); Object.assign(validationRuns[1], { input_snapshot: { requirement_id: REQ }, subject_requirement_id: null, output_json: null });
+  await mount(`/projects/${P1}/requirements/${REQ}?validation_run=${HISTORY_OLD}`);
+  await until(() => document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`));
+  const card = document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`);
+  assert.ok(card.textContent.includes("Không có snapshot Issue")); assert.ok(card.textContent.includes("Chưa có liên kết phiên bản"));
+  assert.ok(!card.textContent.includes("Current reason supplied by AI"));
+});
+test("Phase2 rejects a same-Project historical run bound to another Requirement", async () => {
+  setupValidationGuidance(); validationRuns[1].subject_requirement_id = NEED;
+  await mount(`/projects/${P1}/requirements/${REQ}?validation_run=${HISTORY_OLD}`);
+  await until(() => document.querySelector("[data-validation-history] [role=alert]"));
+  assert.ok(!document.querySelector(`[data-validation-run-snapshot='${HISTORY_OLD}']`));
+});
+for (const code of [403,404]) test(`Phase2 history ${code} is clear and does not display a snapshot behind the error`, async () => {
+  setupValidationGuidance(); validationListFailure = code;
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-validation-history] [role=alert]"));
+  assert.ok(!document.querySelector("[data-validation-run-snapshot]"));
+});
+test("Phase2 history pagination and refresh use Requirement-scoped server queries", async () => {
+  setupValidationGuidance(); validationRuns = Array.from({ length: 12 }, (_, i) => validationRunFixture(`${String(i+1).padStart(8, "0")}-9999-4999-8999-999999999999`, i+1));
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelectorAll("[data-validation-history] li").length === 10);
+  await click(button("Trang sau")); await until(() => document.querySelectorAll("[data-validation-history] li").length === 2);
+  await click(button("Làm mới lịch sử Validation"));
+  assert.ok(requests.some(r => r.path.endsWith("/analysis-runs") && new URLSearchParams(r.query).get("requirement_id") === REQ && new URLSearchParams(r.query).get("page") === "2"));
+});
+test("Phase2 Viewer reads guidance/history without edit or validation controls", async () => {
+  setupValidationGuidance(); projectRole = "VIEWER";
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector(`[data-validation-run-snapshot='${RUN}']`));
+  assert.equal(button("Chỉnh sửa Requirement"), undefined); assert.equal(button("Chạy Validation lại"), undefined);
+  assert.ok(document.querySelector("[data-validation-next-steps]").textContent.includes("chỉ có quyền đọc"));
+});
+
+const SENDING_INPUT = "Hệ thống phải gửi thông báo nhanh chóng cho người dùng.";
+const SENDING_PROPOSAL = "Khi [sự kiện kích hoạt], hệ thống phải gửi thông báo đến [đối tượng nhận] trong tối đa [X giây theo nguồn].";
+function setupSendingGuidance() {
+  setupValidationGuidance();
+  Object.assign(requirement, { title: "[PHASE2:GUIDANCE] Thông báo", description: SENDING_INPUT });
+  Object.assign(issueRows[0], {
+    evidence: "nhanh chóng",
+    description: "TEST FIXTURE: chưa có tiêu chí đo lường thời gian gửi và điều kiện kích hoạt.",
+    suggestion: "BA đối chiếu nguồn để xác nhận sự kiện kích hoạt, đối tượng nhận và thời gian tối đa.",
+    suggested_change: "TEST FIXTURE: giữ nguyên chức năng GỬI thông báo; BA cần thay placeholder theo nguồn.",
+    suggested_requirement: SENDING_PROPOSAL,
+  });
+}
+test("Phase2 sending fixture displays each direction/proposal once even with actions expanded", async () => {
+  setupSendingGuidance();
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => button("Xem thêm")); await click(button("Xem thêm"));
+  const card = document.querySelector(`[data-validation-issue='${VALIDATION_ISSUE}']`);
+  for (const value of [SENDING_PROPOSAL, issueRows[0].suggestion, issueRows[0].suggested_change]) {
+    assert.equal(card.textContent.split(value).length - 1, 1);
+  }
+  assert.ok(card.textContent.includes("không phải bằng chứng AI thật"));
+  assert.ok(button("Sao chép đề xuất"));
+  assert.ok(button("Áp dụng gợi ý"));
+});
+test("Phase2 apply sending suggestion allows editing then only saves content without decisions or validation", async () => {
+  setupSendingGuidance();
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => button("Xem thêm")); await click(button("Xem thêm"));
+  const etag = requirement.content_etag;
+  await click(button("Áp dụng gợi ý"));
+  await until(() => document.querySelector("textarea")?.value === SENDING_PROPOSAL);
+  assert.equal(requirement.description, SENDING_INPUT);
+  assert.equal(requests.filter(request => request.method !== "GET").length, 0);
+  const draft = SENDING_PROPOSAL + " BA đang đối chiếu tài liệu nguồn.";
+  await change(document.querySelector("textarea"), draft);
+  await click(button("Lưu bản chỉnh sửa"));
+  await until(() => requirement.description === draft && !button("Lưu bản chỉnh sửa"));
+  const mutations = requests.filter(request => request.method !== "GET");
+  assert.equal(mutations.length, 1);
+  assert.equal(mutations[0].method, "PATCH");
+  assert.equal(mutations[0].ifMatch, etag);
+  assert.equal(requirement.status, "NEEDS_REVIEW");
+  assert.equal(issueRows[0].status, "OPEN");
+  assert.equal(events.length, 0);
+  assert.equal(requirement.validation_outdated, true);
+});
+test("Phase2 cancel sending suggestion discards only the preview draft and sends no mutation", async () => {
+  setupSendingGuidance();
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => button("Xem thêm")); await click(button("Xem thêm"));
+  await click(button("Áp dụng gợi ý"));
+  await until(() => document.querySelector("textarea")?.value === SENDING_PROPOSAL);
+  await change(document.querySelector("textarea"), "Draft not saved");
+  await click(button("Hủy"));
+  await until(() => !button("Lưu bản chỉnh sửa"));
+  assert.equal(requirement.description, SENDING_INPUT);
+  assert.equal(issueRows[0].status, "OPEN");
+  assert.equal(requests.filter(request => request.method !== "GET").length, 0);
+});
+
+const OLD_VALIDATION_ISSUE = "99999999-9999-4999-8999-999999999993";
+const OLD_PROPOSAL = "Người dùng đã đăng nhập có thể xem danh sách thông báo của mình.";
+function setupMixedValidationIssues(status = "RESOLVED", source: string | null = HISTORY_OLD) {
+  setupSendingGuidance();
+  issueRows.unshift({ ...issueRows[0], id: OLD_VALIDATION_ISSUE, status, source_analysis_run_id: source,
+    description: "TEST FIXTURE: lý do cũ của v1.", suggestion: "Hướng sửa cũ của v1.",
+    suggested_change: null, suggested_requirement: OLD_PROPOSAL });
+}
+test("Validation Detail prioritizes latest-run issues and collapses resolved older fixture proposals", async () => {
+  setupMixedValidationIssues(); const original = structuredClone(issueRows);
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-current-validation-issues] [data-validation-issue]"));
+  const current = document.querySelector("[data-current-validation-issues]");
+  assert.equal(current.querySelectorAll("[data-validation-issue]").length, 1);
+  assert.ok(current.textContent.includes(SENDING_PROPOSAL));
+  assert.ok(!current.textContent.includes(OLD_PROPOSAL));
+  assert.ok(!document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}']`));
+  assert.ok(document.querySelector("[data-validation-summary]").textContent.includes("1"));
+  const toggle = document.querySelector("[data-historical-validation-issues] button");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await click(toggle);
+  const old = document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}']`);
+  assert.ok(old.closest("[data-historical-validation-issues]"));
+  assert.ok(old.textContent.includes("Đã giải quyết"));
+  assert.ok(old.textContent.includes("không phải kết quả CURRENT"));
+  assert.ok(old.textContent.includes(OLD_PROPOSAL));
+  assert.ok(old.textContent.includes("không coi là đề xuất đang có hiệu lực"));
+  assert.ok(old.querySelector(`a[href*='validation_run=${HISTORY_OLD}']`));
+  assert.deepEqual(issueRows, original);
+  assert.ok(!requests.some(request => request.method !== "GET"));
+});
+test("Older OPEN issues are historical and cannot select, apply or resolve from the historical group", async () => {
+  setupMixedValidationIssues("OPEN");
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-historical-validation-issues] button"));
+  await click(document.querySelector("[data-historical-validation-issues] button"));
+  const old = document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}']`);
+  await click([...old.querySelectorAll("button")].find(b => b.textContent === "Xem thêm"));
+  assert.equal(old.querySelector("input[type='checkbox']"), null);
+  assert.ok(![...old.querySelectorAll("button")].some(b => ["Áp dụng gợi ý", "Giải quyết", "Bỏ qua"].includes(b.textContent)));
+  assert.equal(issueRows[0].status, "OPEN");
+  assert.equal(events.length, 0);
+  assert.ok(!requests.some(request => request.method !== "GET"));
+});
+test("Missing issue/run provenance is not presented as CURRENT, including a null latest-run ID", async () => {
+  setupMixedValidationIssues("RESOLVED", null);
+  requirement.latest_validation_run_id = null;
+  issueRows = [issueRows[0]]; requirement.issues = issueRows;
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-historical-validation-issues] button"));
+  assert.equal(document.querySelectorAll("[data-current-validation-issues] [data-validation-issue]").length, 0);
+  assert.ok(document.querySelector("[data-current-validation-issues]").textContent.includes("Không đủ provenance"));
+  await click(document.querySelector("[data-historical-validation-issues] button"));
+  const old = document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}']`);
+  assert.ok(old.textContent.includes("AnalysisRun: chưa có thông tin nguồn"));
+  assert.equal(old.querySelector("a[href*='validation_run']"), null);
+});
+test("OUTDATED latest-run issues are labelled outdated rather than CURRENT", async () => {
+  setupMixedValidationIssues(); requirement.validation_outdated = true;
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-current-validation-issues] [data-validation-issue]"));
+  const current = document.querySelector("[data-current-validation-issues]");
+  assert.ok(current.textContent.includes("OUTDATED"));
+  assert.ok(!current.textContent.includes("— CURRENT"));
+  assert.equal(current.querySelector("input[type='checkbox']"), null);
+  assert.equal(button("Duyệt"), undefined);
+});
+test("Historical issue deep links expand and focus history without promoting it to current", async () => {
+  setupMixedValidationIssues();
+  await mount(`/projects/${P1}/requirements/${REQ}?validation_issue=${OLD_VALIDATION_ISSUE}&validation_run=${HISTORY_OLD}`);
+  await until(() => document.activeElement.id === `validation-issue-${OLD_VALIDATION_ISSUE}`);
+  assert.ok(document.activeElement.closest("[data-historical-validation-issues]"));
+  assert.equal(document.querySelectorAll("[data-current-validation-issues] [data-validation-issue]").length, 1);
+  const toggle = document.querySelector("[data-historical-validation-issues] button");
+  await click(toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.ok(!requests.some(request => request.method !== "GET"));
+});
+test("Only historical issues do not inflate latest validation summary and Viewer can read their provenance", async () => {
+  setupMixedValidationIssues(); projectRole = "VIEWER";
+  issueRows = [issueRows[0]]; requirement.issues = issueRows;
+  await mount(`/projects/${P1}/requirements/${REQ}`);
+  await until(() => document.querySelector("[data-current-validation-issues]"));
+  assert.ok(document.querySelector("[data-current-validation-issues]").textContent.includes("Không có Issue gắn với lần Validation mới nhất"));
+  assert.ok(!document.querySelector("[data-validation-summary]").textContent.includes("1 vấn đề"));
+  await click(document.querySelector("[data-historical-validation-issues] button"));
+  assert.ok(document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}'] a`));
+  assert.equal(button("Áp dụng gợi ý"), undefined);
+  assert.equal(button("Chỉnh sửa Requirement"), undefined);
 });

@@ -21,6 +21,40 @@ from tests.postgres_safety import (
 SAFE_URL = "postgresql+psycopg://test_runner@127.0.0.1:55432/reqforge_gap5b_api_test"
 
 
+@pytest.mark.parametrize("port", [5432, 55445, 55450, 55451])
+def test_pre_e2e_target_rejects_other_ports(port):
+    with pytest.raises(UnsafeTestDatabase, match="pinned"):
+        authorize_cleanup_target(
+            f"postgresql+psycopg://pre_e2e_test@127.0.0.1:{port}/reqforge_pre_e2e_api_test",
+            CLEANUP_CONFIRMATION,
+        )
+
+
+def test_pre_e2e_target_requires_exact_role_and_host():
+    for host, role in [("localhost", "pre_e2e_test"), ("127.0.0.1", "other")]:
+        with pytest.raises(UnsafeTestDatabase, match="pinned"):
+            authorize_cleanup_target(
+                f"postgresql+psycopg://{role}@{host}:55452/reqforge_pre_e2e_api_test",
+                CLEANUP_CONFIRMATION,
+            )
+    assert (
+        authorize_cleanup_target(
+            "postgresql+psycopg://pre_e2e_test@127.0.0.1:55452/reqforge_pre_e2e_api_test",
+            CLEANUP_CONFIRMATION,
+        )
+        == "reqforge_pre_e2e_api_test"
+    )
+
+
+@pytest.mark.parametrize("port", [5432, 55445, 55450])
+def test_hybrid_disposable_name_cannot_authorize_protected_ports(port):
+    with pytest.raises(UnsafeTestDatabase, match="pinned"):
+        authorize_cleanup_target(
+            f"postgresql+psycopg://hybrid_con_test@127.0.0.1:{port}/reqforge_hybrid_con_api_test",
+            CLEANUP_CONFIRMATION,
+        )
+
+
 def _metadata():
     metadata = MetaData()
     Table("analysis_runs", metadata, Column("id", Integer, primary_key=True))
@@ -179,6 +213,7 @@ def test_non_postgres_test_url_is_rejected():
         ("reqforge_tests12_api_test", "tests12_test", 55447),
         ("reqforge_notification_api_test", "notification_test", 55448),
         ("reqforge_remaining_gaps_api_test", "remaining_gaps_test", 55449),
+        ("reqforge_hybrid_con_api_test", "hybrid_con_test", 55451),
     ],
 )
 def test_import_disposable_requires_confirmation_and_its_own_port_without_connecting(
@@ -229,7 +264,7 @@ def test_import_disposable_requires_confirmation_and_its_own_port_without_connec
 
 
 def test_expected_revision_is_read_from_migration_files_without_database_access():
-    assert migration_head() == "20261123_0017"
+    assert migration_head() == "20261208_0019"
 
 
 def test_sqlite_schema_is_ready_before_app_startup(monkeypatch, tmp_path):

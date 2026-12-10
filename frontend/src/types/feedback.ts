@@ -17,6 +17,8 @@ export interface FeedbackDto {
   content: string;
   source: string | null;
   source_metadata?: FeedbackSourceMetadata | null;
+  source_metadata_editable?: boolean | null;
+  source_metadata_edit_block_reason?: string | null;
   user_segment: string | null;
   context: string | null;
   notes: string | null;

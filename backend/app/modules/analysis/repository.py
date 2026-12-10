@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import AnalysisRun
@@ -59,13 +59,32 @@ class AnalysisRunRepository:
         page_size: int,
         analysis_type: AnalysisType | None,
         status: AnalysisStatus | None,
+        requirement_id: UUID | None = None,
     ) -> tuple[list[AnalysisRun], int]:
         filters = [AnalysisRun.project_id == project_id]
         if analysis_type is not None:
             filters.append(AnalysisRun.analysis_type == analysis_type)
         if status is not None:
             filters.append(AnalysisRun.status == status)
-        statement = select(AnalysisRun).where(*filters).order_by(AnalysisRun.created_at.desc())
+        if requirement_id is not None:
+            filters.extend(
+                [
+                    AnalysisRun.analysis_type == AnalysisType.REQUIREMENT_VALIDATION,
+                    or_(
+                        AnalysisRun.subject_requirement_id == requirement_id,
+                        and_(
+                            AnalysisRun.subject_requirement_id.is_(None),
+                            AnalysisRun.input_snapshot["requirement_id"].as_string()
+                            == str(requirement_id),
+                        ),
+                    ),
+                ]
+            )
+        statement = (
+            select(AnalysisRun)
+            .where(*filters)
+            .order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+        )
         runs = list(self.session.scalars(statement.offset((page - 1) * page_size).limit(page_size)))
         total = (
             self.session.scalar(select(func.count()).select_from(AnalysisRun).where(*filters)) or 0

@@ -377,3 +377,62 @@ Ref: feedback_conflict_review_events.(kept_feedback_id, project_id) > feedback.(
 Ref: feedback_conflict_review_events.(excluded_feedback_id, project_id) > feedback.(id, project_id) [delete: restrict]
 Ref: feedback_exclusions.(feedback_id, project_id) > feedback.(id, project_id) [delete: restrict]
 Ref: feedback_exclusions.(event_id, project_id, feedback_id) > feedback_conflict_review_events.(id, project_id, excluded_feedback_id) [delete: restrict]
+
+// CON-01 optional observations: never BA decisions or Need/Requirement consumption.
+Table feedback_detection_runs {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  created_by_id uuid [not null, ref: > users.id]
+  idempotency_key varchar(128) [not null]
+  status varchar(20) [not null, note: 'RUNNING, COMPLETED, FAILED']
+  model varchar(255) [not null]
+  snapshot jsonb [not null, note: 'Source fingerprints, pool, policy versions and deadline']
+  results jsonb [not null, note: 'Canonical pair judgments, exact evidence, errors, usage and latency']
+  created_at timestamptz [not null]
+  indexes {
+    (project_id, created_by_id, idempotency_key) [unique]
+    (project_id, created_at, id)
+  }
+  Note: 'Project/User RESTRICT. No provider call on GET. Source drift invalidates live projections; BA retains original observation in decision snapshot.'
+}
+
+// Phase 1: no original-file backfill; private bytes commit with import confirmation.
+Table source_documents {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  uploaded_by_id uuid [not null, ref: > users.id]
+  filename varchar(255) [not null]
+  sha256 varchar(64) [not null]
+  mime_type varchar(100) [not null]
+  byte_size bigint [not null]
+  storage_key varchar(100) [unique, not null]
+  content bytea [not null, note: 'Private database storage; never serialized by metadata API']
+  preview_id uuid [unique]
+  status varchar(12) [not null, note: 'STAGED or AVAILABLE; retained bytes immutable']
+  created_at timestamptz [not null]
+  expires_at timestamptz
+  indexes { (id, project_id) [unique] }
+}
+Table source_anchors {
+  id uuid [pk]
+  project_id uuid [not null]
+  document_id uuid [not null]
+  feedback_id uuid [unique, note: 'Retained identifier, intentionally no FK: safe Undo keeps original bytes and anchor']
+  page integer
+  quote text [not null]
+  extraction_version varchar(100) [not null]
+  geometry jsonb [not null, note: 'trusted flag, normalized top-left rectangles, method, page/raster dimensions']
+  created_at timestamptz [not null]
+}
+Table requirement_document_citations {
+  id uuid [pk]
+  project_id uuid [not null]
+  requirement_id uuid [not null]
+  document_id uuid [not null]
+  created_by_id uuid [not null, ref: > users.id]
+  created_at timestamptz [not null]
+  indexes { (requirement_id, document_id) [unique] }
+}
+Ref: source_anchors.(document_id, project_id) > source_documents.(id, project_id) [delete: restrict]
+Ref: requirement_document_citations.(document_id, project_id) > source_documents.(id, project_id) [delete: restrict]
+Ref: requirement_document_citations.(requirement_id, project_id) > requirements.(id, project_id) [delete: restrict]

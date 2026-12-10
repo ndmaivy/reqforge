@@ -1,0 +1,11 @@
+{
+  "version": "con_eval_v1",
+  "samples": 240,
+  "synthetic": 240,
+  "real": 0,
+  "human_confirmed": 0,
+  "independently_annotated": false,
+  "sha256": "94a18db20020bd627a654ea3ea8a75433c4a2557d328d5f1f7bedb636984ca55",
+  "split_policy": "whole topic families; i modulo 3 == 2 held out as test",
+  "limitations": "Template variations are correlated; no real-world representativeness claim."
+}

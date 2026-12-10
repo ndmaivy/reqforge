@@ -28,6 +28,8 @@ REVIEW_TABLES = frozenset(
         "feedback_conflict_cases",
         "feedback_conflict_review_events",
         "feedback_exclusions",
+        # Observations alone are not downstream Need/Requirement consumption.
+        "feedback_detection_runs",
     }
 )
 
@@ -86,8 +88,9 @@ def snapshot(item, session):
 
 
 class ConflictReviewService:
-    def __init__(self, session):
+    def __init__(self, session, llm_enabled=False):
         self.session = session
+        self.llm_enabled = llm_enabled
         self.projects = ProjectService(session)
 
     def _case(self, project_id, a, b):
@@ -164,6 +167,17 @@ class ConflictReviewService:
             ).encode()
         ).hexdigest()
         pairs, _, _ = detect_pairs(items, 1, 1)
+        if not pairs and self.llm_enabled:
+            from app.modules.feedback.contradictions import llm_pair
+            from app.modules.feedback.hybrid_detection import current_llm_results
+
+            result = current_llm_results(self.session, project_id, items).get((str(a), str(b)))
+            if result is not None:
+                pairs = [llm_pair({str(item.id): item for item in items}, result)]
+                # A newer classification invalidates a previously opened BA draft.
+                state["token"] = hashlib.sha256(
+                    (state["token"] + json.dumps(result, sort_keys=True)).encode()
+                ).hexdigest()
         state["pair"] = pairs[0].model_dump(mode="json") if pairs else None
         state["pair_available"] = bool(pairs) and all(
             item.status is not FeedbackStatus.ARCHIVED for item in items
@@ -322,7 +336,9 @@ class ConflictReviewService:
                     "feedback": current["feedback"],
                     "pair": current["pair"],
                     "previous_revision": current["revision"],
-                    "algorithm_version": ALGORITHM_VERSION,
+                    "algorithm_version": "feedback_hybrid_v1"
+                    if current["pair"].get("detection_source") == "LLM"
+                    else ALGORITHM_VERSION,
                 },
                 excluded_feedback_id=excluded.id if excluded else None,
                 kept_feedback_id=kept.id if kept else None,

@@ -8,6 +8,7 @@ from app.db.models.feedback_conflict import (
     FeedbackConflictReviewEvent,
     FeedbackExclusion,
 )
+from app.db.models.feedback_detection_run import FeedbackDetectionRun
 from app.db.models.feedback_import_batch import FeedbackImportBatch
 from app.db.models.feedback_matching_proposal import FeedbackMatchingProposal
 from app.db.models.feedback_need_link import FeedbackNeedLink
@@ -21,6 +22,11 @@ from app.db.models.requirement_baseline import RequirementBaseline
 from app.db.models.requirement_issue import RequirementIssue
 from app.db.models.requirement_version import RequirementVersion
 from app.db.models.review_decision_event import ReviewDecisionEvent
+from app.db.models.source_document import (
+    RequirementDocumentCitation,
+    SourceAnchor,
+    SourceDocument,
+)
 from app.db.models.user import User
 from app.db.models.user_need import UserNeed
 from app.db.models.user_need_evidence_review import UserNeedEvidenceReview
@@ -30,6 +36,7 @@ __all__ = [
     "AnalysisRun",
     "ConsistencyFinding",
     "Feedback",
+    "FeedbackDetectionRun",
     "FeedbackConflictCase",
     "FeedbackConflictReviewEvent",
     "FeedbackExclusion",
@@ -46,6 +53,9 @@ __all__ = [
     "RequirementIssue",
     "RequirementVersion",
     "ReviewDecisionEvent",
+    "RequirementDocumentCitation",
+    "SourceAnchor",
+    "SourceDocument",
     "User",
     "UserNeed",
     "UserNeedEvidenceReview",

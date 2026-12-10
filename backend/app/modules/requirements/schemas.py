@@ -30,6 +30,7 @@ class RequirementCreate(BaseModel):
     need_ids: list[UUID] = Field(default_factory=list)
     source_type: RequirementSourceType = RequirementSourceType.MANUAL
     source_reference: str | None = Field(default=None, max_length=500)
+    source_document_id: UUID | None = None
     additional_context: str | None = None
 
     @field_validator("title", "description")
@@ -49,6 +50,7 @@ class RequirementUpdate(BaseModel):
     type: RequirementType | None = None
     source_type: RequirementSourceType | None = None
     source_reference: str | None = Field(default=None, max_length=500)
+    source_document_id: UUID | None = None
     additional_context: str | None = None
 
     @field_validator("title", "description", "type", "source_type", mode="before")

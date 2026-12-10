@@ -717,6 +717,11 @@ endpoint is now a deprecated **preview-only** alias, not a save endpoint.
 
 See [FILE implementation, contract and Manual E2E checklist](file_import_preview.md).
 
+Optional local OCR handles PDF pages without usable text inside the same isolated
+preview worker. PDFium renders one page at a time for Tesseract `vie+eng`. OCR
+candidates require explicit selection, and confirmation stores their page and
+extraction method in the existing provenance snapshot. See [OCR setup and
+verification](ocr_mvp_design.md).
 
 ## Gaps 3 4 7 traceability and structured source metadata
 
@@ -729,3 +734,56 @@ Validation remains a hard block; its old acknowledgement field is deprecated.
 New approval events preserve the acknowledged issue IDs within their immutable
 proposal snapshot. Detailed contracts, matching formula and Manual E2E checklist:
 [remaining_gaps_3_4_7.md](remaining_gaps_3_4_7.md).
+
+## CON-01 optional Hybrid Rule + LLM
+
+Explicit Editor/Owner POST retrieves bounded feedback pairs independently of rule
+recognition, then classifies unrecognized candidates through the existing AIClient.
+GET/refresh reads rules plus source-bound stored positive observations; it never calls
+the provider. Structured relation/evidence validation, feature flags, external consent,
+timeouts and idempotency precede publication. BA retains the existing OptionA decision,
+locking, exclusion and immutable history workflow; AI observations never create decisions.
+
+Revision0018 adds only `feedback_detection_runs`, separate from analysis consumption and
+BA events. Gap1 Validation and Gap2 matching semantics/policies are unchanged. Versioned
+synthetic evaluation data starts with pending human labels; final comparisons require
+confirmed held-out labels. See [architecture, contracts, evaluation and safety](hybrid_contradiction_detection.md).
+
+Offline evaluation additionally records complete cohort and metric denominators, explicit
+abstention/exclusion reasons, blind annotation certainty and development-only retrieval
+experiments. Independent Hybrid collection accounts for all retrieved provider calls,
+including unlabelled candidates; it does not reuse a labelled-only cost estimate.
+See [reliable evaluation protocol](reliable_hybrid_evaluation.md). Runtime and database
+contracts are unchanged by this evaluation audit.
+
+Gap3/4/7 Manual audit additionally separates Consistency and Validation UI scopes and
+connects the NEW feedback source-metadata editor to PATCH. Detail responses expose
+nullable metadata-edit eligibility hints; metadata changes recheck unused evidence/history
+under Feedback/Project locks, while Gap1 live-content snapshot policy remains unchanged.
+No new database columns or migration. A separately guarded SQLite fixture creates Finding
+and High-validation scenarios through normal API/worker workflows; it never seeds protected
+Manual databases. See [Manual recheck protocol](gap347_manual_recheck.md).
+
+### Phase 1 — Verifiable source documents (revision 0019)
+
+`source_documents` retains private BLOB/BYTEA bytes and an opaque storage key scoped to
+Project. Preview staging is uploader-bound, expires, and is explicitly cancellable.
+Confirm promotes bytes and inserts Feedback, ImportBatch and immutable `source_anchors`
+in one transaction. No public static file route exists. An authorized raster-only PDF
+viewer overlays verified normalized rectangles; ambiguity produces page-only fallback.
+`requirement_document_citations` is append-only. A free `source_reference` never satisfies
+missing-evidence checks alone. New validation input snapshots capture source anchor
+bindings; old snapshots are not backfilled. See `source_documents_phase1_contract.md`
+and `source_documents_phase1_manual_e2e.md` for boundaries and verification evidence.
+
+### Phase 2 — Validation guidance and per-Requirement run history
+
+Analysis issue links bind Project/Requirement and optional Issue/run UUIDs to Requirement
+Detail. Guidance remains advisory; editing uses the existing captured ETag and explicit
+BA save/revalidate actions. CURRENT/OUTDATED is authoritative backend state, never a
+client inference from opening a historical run. Approval Gate is unchanged.
+AnalysisRun list accepts an optional `requirement_id` validation-only filter before
+pagination/count, including conservative nullable-subject legacy fallback. The UI reads
+immutable input/output snapshots for each run and can juxtapose two runs; it never
+reconstructs history from current Issue rows. No schema change or snapshot backfill.
+See `phase2_validation_guidance_contract.md` and `phase2_validation_guidance_manual_e2e.md`.

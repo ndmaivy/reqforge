@@ -30,6 +30,11 @@ DISPOSABLE_API_DATABASES = frozenset(
         "reqforge_tests12_api_test",
         "reqforge_notification_api_test",
         "reqforge_remaining_gaps_api_test",
+        "reqforge_hybrid_con_api_test",
+        "reqforge_pre_e2e_api_test",
+        "reqforge_sources_api_test",
+        "reqforge_sources_import_bug_api_test",
+        "reqforge_phase2_validation_api_test",
     }
 )
 CLEANUP_ENV = "REQFORGE_ALLOW_TEST_DB_CLEANUP"
@@ -67,6 +72,20 @@ def authorize_cleanup_target(database_url: str, confirmation: str | None) -> str
     if url.get_backend_name() != "postgresql":
         raise UnsafeTestDatabase("TEST_DATABASE_URL must use PostgreSQL; unset it for SQLite tests")
     database_name = url.database
+    if database_name in {
+        "reqforge_sources_api_test",
+        "reqforge_sources_import_bug_api_test",
+        "reqforge_phase2_validation_api_test",
+    } and (url.host != "127.0.0.1" or url.port != 55453 or url.username != "sources_test"):
+        raise UnsafeTestDatabase("Source-document tests require pinned loopback/port/role")
+    if database_name == "reqforge_pre_e2e_api_test" and (
+        url.host != "127.0.0.1" or url.port != 55452 or url.username != "pre_e2e_test"
+    ):
+        raise UnsafeTestDatabase("Pre-E2E disposable tests require pinned loopback/port/role")
+    if database_name == "reqforge_hybrid_con_api_test" and (
+        url.host != "127.0.0.1" or url.port != 55451 or url.username != "hybrid_con_test"
+    ):
+        raise UnsafeTestDatabase("Hybrid disposable tests require pinned loopback/port/role")
     if database_name == "reqforge" or database_name not in DISPOSABLE_API_DATABASES:
         raise UnsafeTestDatabase("Cleanup target is not an allowed disposable API test database")
     if confirmation != CLEANUP_CONFIRMATION:

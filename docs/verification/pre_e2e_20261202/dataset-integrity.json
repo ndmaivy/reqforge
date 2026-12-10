@@ -1,0 +1,18 @@
+{
+  "dataset_sha256": "94a18db20020bd627a654ea3ea8a75433c4a2557d328d5f1f7bedb636984ca55",
+  "samples": 240,
+  "splits": {
+    "development": 168,
+    "test": 72
+  },
+  "source_kind": {
+    "synthetic": 240
+  },
+  "human_confirmed": 0,
+  "blind_rows_verified": 240,
+  "source_columns_match": true,
+  "suggested_label_column_present": false,
+  "ba_labels_filled": 0,
+  "holdout_unchanged": true,
+  "provider_calls": 0
+}

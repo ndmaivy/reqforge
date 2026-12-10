@@ -1,4 +1,6 @@
-import { FeedbackSourceMetadataEditor, FeedbackSourceMetadataView } from "./FeedbackSourceMetadata";
+import { SourceEvidence } from "./SourceEvidence";
+import { cancelSourcePreview } from "../../services/sourceDocuments";
+import { FeedbackSourceMetadataEditor, FeedbackSourceMetadataView, sourceMetadataPayload } from "./FeedbackSourceMetadata";
 import { feedbackAction, feedbackPrimary } from "./feedbackActions";
 import { useContradictionWarning } from "../hooks/useContradictionWarning";
 import { feedbackViewParams, feedbackViews, readFeedbackView, type FeedbackView } from "../../utils/feedbackWorkspace";
@@ -65,7 +67,7 @@ interface FeedbackDetailProps {
   item: FeedbackItem;
   onClose: () => void;
   onArchive: () => void;
-  onSave: (text: string, category: FeedbackCategory, isNoise: boolean) => Promise<void>;
+  onSave: (text: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null) => Promise<void>;
   onAnalyze: () => void;
   similar: SimilarFeedbackDto[];
   similarLoading: boolean;
@@ -81,6 +83,7 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
   const [editText, setEditText] = useState(item.text);
   const [editCat, setEditCat] = useState<FeedbackCategory>(item.category);
   const [editIsNoise, setEditIsNoise] = useState(item.isNoise);
+  const [editMetadata, setEditMetadata] = useState(item.sourceMetadata ?? { schema_version: 1 as const });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -117,7 +120,10 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
 
         <>{item.excluded && <p className="text-sm text-red-700">{tr.conflictReview.excluded}</p>}</>
         <FeedbackOrigin origin={item.origin} onOpenBatch={onOpenImportBatch} />
+        <SourceEvidence projectId={item.projectId} subject={{ feedback_id: item.id }} />
         <FeedbackSourceMetadataView value={item.sourceMetadata} />
+        {editing && item.sourceMetadataEditable === true && <FeedbackSourceMetadataEditor value={editMetadata} onChange={setEditMetadata} />}
+        {editing && item.sourceMetadataEditable !== true && <p className="text-sm text-amber-800">Metadata nguồn chỉ đọc: Feedback đã được sử dụng hoặc backend chưa xác minh quyền sửa. Nội dung lịch sử được giữ nguyên.</p>}
 
         {/* Meta */}
         <div className="space-y-2.5">
@@ -218,7 +224,9 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
               setSaving(true);
               setSaveError(null);
               try {
-                await onSave(editText.trim(), editCat, editIsNoise);
+                const metadata = sourceMetadataPayload(editMetadata);
+                const changedMetadata = JSON.stringify(metadata) !== JSON.stringify(sourceMetadataPayload(item.sourceMetadata));
+                await onSave(editText.trim(), editCat, editIsNoise, item.sourceMetadataEditable === true && changedMetadata ? metadata : undefined);
                 setEditing(false);
                 toast.success(tr.feedback.changesSaved);
               } catch (error) {
@@ -232,13 +240,13 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
               style={{ background: "#059669", fontSize: "12.5px", fontWeight: 500 }}>
               {saving ? tr.common.saving : tr.common.save}
             </button>
-            <button onClick={() => { setEditing(false); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); }}
+            <button disabled={saving} onClick={() => { setEditing(false); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setSaveError(null); }}
               className="px-3 py-2 rounded-md border hover:bg-gray-50"
               style={{ borderColor: "var(--border)", fontSize: "12.5px" }}>{tr.common.cancel}</button>
           </div>
         ) : (
           <div className="flex gap-2">
-            <button onClick={() => setEditing(true)} className="flex-1 py-2 rounded-md border hover:bg-gray-50 text-center"
+            <button onClick={() => { setEditing(true); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setSaveError(null); }} className="flex-1 py-2 rounded-md border hover:bg-gray-50 text-center"
               style={{ borderColor: "var(--border)", fontSize: "12.5px", color: "#374151" }}>{tr.common.edit}</button>
             <button onClick={onArchive} className="flex-1 py-2 rounded-md border hover:bg-red-50 text-center"
               style={{ borderColor: "#FCA5A5", fontSize: "12.5px", color: "#DC2626" }}>{tr.common.archive}</button>
@@ -572,11 +580,11 @@ interface FeedbackManagementProps {
   onRetry: () => void | Promise<void>;
   onQueryFeedback: (projectId: string, page: number, filters: FeedbackListFilters) => Promise<ListResponse<FeedbackItem>>;
   onRecordFeedback: (payload: FeedbackCreateRequest) => Promise<void>;
-  onPreviewImport: (file: File) => Promise<ImportPreviewDto>;
+  onPreviewImport: (file: File, pdfOcr?: boolean) => Promise<ImportPreviewDto>;
   onConfirmImport: (request: ImportConfirmationRequest) => Promise<FeedbackImportResult>;
   onLoadFeedbackDetail: (feedbackId: string) => Promise<FeedbackItem>;
   onLoadSimilarFeedback: (feedbackId: string) => Promise<SimilarFeedbackDto[]>;
-  onSaveFeedback: (feedbackId: string, content: string, category: FeedbackCategory, isNoise: boolean) => Promise<FeedbackItem>;
+  onSaveFeedback: (feedbackId: string, content: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null) => Promise<FeedbackItem>;
   onArchiveFeedback: (feedbackId: string) => Promise<FeedbackItem>;
   onDeleteFeedback: (feedbackId: string) => Promise<void>;
   onOpenNeed?: (needId: string) => void;
@@ -1035,12 +1043,13 @@ export function FeedbackManagement({
       {/* Detail Drawer */}
       {selected && selected.projectId === project.id && (
         <FeedbackDetail
+          key={selected.id}
           item={selected}
           onClose={() => setSelected(null)}
           onArchive={() => setArchiveTarget(selected)}
           onOpenImportBatch={openBatch}
-          onSave={async (text, category, isNoise) => {
-            const updated = await onSaveFeedback(selected.id, text, category, isNoise);
+          onSave={async (text, category, isNoise, metadata) => {
+            const updated = await onSaveFeedback(selected.id, text, category, isNoise, metadata);
             setSelected(updated);
           }}
           onAnalyze={() => requestAnalyzeSingle(selected)}
@@ -1118,7 +1127,7 @@ export function FeedbackManagement({
               </div>
             </div>
 
-            <FeedbackSourceMetadataEditor value={recordForm.metadata} onChange={metadata => setRecordForm(form => ({ ...form, metadata }))} />
+            <FeedbackSourceMetadataEditor showReference={false} value={recordForm.metadata} onChange={metadata => setRecordForm(form => ({ ...form, metadata }))} />
 
             <div>
               <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Context / Page</label>
@@ -1157,7 +1166,7 @@ export function FeedbackManagement({
         </Modal>
       )}
 
-      {showImport && <FeedbackImportPreview key={project.id} onPreview={onPreviewImport} onConfirm={onConfirmImport}
+      {showImport && <FeedbackImportPreview onCancel={id => cancelSourcePreview(project.id, id)} key={project.id} onPreview={onPreviewImport} onConfirm={onConfirmImport}
         onClose={closeImport} onImported={(result) => { setRefreshKey((value) => value + 1); toast.success(tr.feedback.importedSuccess(result.imported_count)); }}
         onOpenBatch={(id) => { closeImport(); openBatch(id); }} />}
 

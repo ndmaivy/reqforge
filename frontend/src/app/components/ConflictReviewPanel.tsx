@@ -69,13 +69,14 @@ export function ConflictReviewPanel({ projectId, pair, canEdit, onClose, onBack,
     <section aria-label={t.review} className="space-y-4 p-5" data-conflict-review>
       <button onClick={onBack} disabled={saving} className="text-sm text-blue-800 underline">{t.back}</button>
       <p className="text-sm text-slate-600">{t.policy}</p>
-      <p className="text-sm text-amber-900">{pair.reason_code === "ENABLE_DISABLE" ? tr.contradictions.toggle : tr.contradictions.opposite}</p>
+      <p className="text-sm text-amber-900">{pair.llm_result?.judgment.explanation ?? (pair.reason_code === "ENABLE_DISABLE" ? tr.contradictions.toggle : tr.contradictions.opposite)}</p>
+      {pair.llm_result && <p className="text-xs text-slate-600">LLM · {pair.llm_result.model} · {pair.llm_result.prompt_version}</p>}
       <div className="grid gap-3 md:grid-cols-2">{rows.map((row, index) => <article key={row.id} className="rounded border p-3">
         <strong>{index === 0 ? "A" : "B"}</strong><p className="whitespace-pre-wrap break-words text-sm">{row.content}</p>
         <p className="text-xs text-slate-500">{row.status === "NEW" ? tr.status.New : row.status === "ANALYZED" ? tr.status.Analyzed : tr.status.Archived}</p>
         {row.excluded && <p className="text-sm text-red-700">{t.excluded}</p>}
       </article>)}</div>
-      <details className="text-sm"><summary>{tr.contradictions.details}</summary><p>{pair.evidence_a.normalized_content}</p><p>{pair.evidence_b.normalized_content}</p></details>
+      <details className="text-sm"><summary>{tr.contradictions.details}</summary><p>{pair.evidence_a?.normalized_content ?? pair.llm_result?.judgment.evidence_a.join(" / ")}</p><p>{pair.evidence_b?.normalized_content ?? pair.llm_result?.judgment.evidence_b.join(" / ")}</p></details>
       {loading && <p role="status">{tr.common.loading}</p>}
       {error && <div role="alert" className="space-y-2 text-sm text-red-700"><p>{error}</p>{blockedFeedback && <div className="rounded-lg border border-red-200 bg-red-50 p-3"><p className="font-semibold">{t.blockedFeedback}</p><p className="break-all text-xs">{blockedFeedback.id}</p><p className="whitespace-pre-wrap break-words">{blockedFeedback.content}</p><p className="mt-2">{t.policy}</p><p>{t.clarificationHint}</p></div>}<button disabled={saving || loading} onClick={() => { setError(undefined); void load(); }}>{tr.common.retry}</button></div>}
       {state && <p className="text-sm font-semibold">{t.statuses[state.status]}</p>}

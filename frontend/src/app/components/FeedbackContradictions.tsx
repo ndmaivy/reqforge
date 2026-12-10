@@ -10,6 +10,7 @@ import { FeedbackSection } from "./FeedbackSection";
 import { ConflictReviewPanel } from "./ConflictReviewPanel";
 import { ConflictCaseHistory } from "./ConflictCaseHistory";
 import type { FeedbackContradictionDto } from "../../types/feedbackContradictions";
+import { HybridContradictionControls } from "./HybridContradictionControls";
 
 export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, canEdit = false, onUpdated, active = true, refreshKey = 0, feedbackRevision }: {
   projectId: string; active?: boolean; refreshKey?: number; feedbackRevision?: unknown;
@@ -32,6 +33,7 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
   const [reviewPair, setReviewPair] = useState<FeedbackContradictionDto>();
 
   const [refresh, setRefresh] = useState(0);
+  const [capabilities, setCapabilities] = useState<{ project: string; enabled: boolean; external: boolean }>();
   const [result, setResult] = useState<{ scope: string; data?: FeedbackContradictionsResponse; error?: number }>();
   const ticket = useRef(0);
   useEffect(() => {
@@ -56,6 +58,7 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
         if (request !== ticket.current) return;
         const lastPage = Math.max(1, Math.ceil(data.meta.total / data.meta.page_size));
         if (page > lastPage) { setPage(lastPage); return; }
+        setCapabilities({ project: projectId, enabled: Boolean(data.llm_detection_enabled), external: Boolean(data.external_processing_required) });
         setResult({ scope, data });
       },
       (error) => { if (request === ticket.current) setResult({ scope, error: error instanceof ApiError ? (error.status ?? 0) : 0 }); },
@@ -78,6 +81,7 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
       <p className="text-xs text-slate-500">{t.scope}</p>
       <button onClick={reload} disabled={loading} className={feedbackAction}>{t.refresh}</button>
       <button onClick={() => change({ con_history: "1" })} className={`${feedbackAction} ml-2`}>{tr.conflictReview.history}</button>
+      {canEdit && capabilities?.project === projectId && capabilities.enabled && <HybridContradictionControls key={projectId} projectId={projectId} external={capabilities.external} onCompleted={reload} />}
       {loading && <p role="status">{t.loading}</p>}
       {current?.error !== undefined && <div role="alert" className="space-y-2 text-sm text-red-700">
         <p>{[403, 404].includes(current.error) ? t.unavailable : t.error}</p>
@@ -88,7 +92,9 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
         {data.data.length === 0 && <p role="status" className="text-sm text-slate-600">{t.empty}</p>}
         {data.data.map((pair) => <article key={`${pair.feedback_a.id}:${pair.feedback_b.id}`} data-conflict-status={pair.review?.status ?? "UNREVIEWED"} className={`space-y-3 rounded-lg border p-4 ${pair.review?.status === "RESOLVED" ? "border-slate-200 bg-slate-50" : "border-amber-300 bg-amber-50"}`}>
           <p className={`text-sm font-semibold ${pair.review?.status === "RESOLVED" ? "text-slate-600" : "text-amber-900"}`}>{pair.review?.status === "RESOLVED" ? tr.conflictReview.statuses.RESOLVED : pair.review?.status === "CLARIFICATION_REQUIRED" ? tr.conflictReview.statuses.CLARIFICATION_REQUIRED : t.review}</p>
-          <p className={`text-sm ${pair.review?.status === "RESOLVED" ? "text-slate-600" : "text-amber-900"}`}>{pair.reason_code === "ENABLE_DISABLE" ? t.toggle : t.opposite}</p>
+          <p className={`text-sm ${pair.review?.status === "RESOLVED" ? "text-slate-600" : "text-amber-900"}`}>{pair.llm_result?.judgment.explanation ?? (pair.reason_code === "ENABLE_DISABLE" ? t.toggle : t.opposite)}</p>
+          <p className="text-xs text-slate-600">{pair.detection_source === "LLM" ? `LLM · ${pair.llm_result?.model} · ${pair.llm_result?.prompt_version}` : "Rule-based"}</p>
+          {pair.llm_result && <details className="text-sm"><summary>{t.details}</summary><p>{pair.llm_result.judgment.opposition}</p><p>A: {pair.llm_result.judgment.evidence_a.join(" / ")}</p><p>B: {pair.llm_result.judgment.evidence_b.join(" / ")}</p><p>{pair.llm_result.judgment.assumptions.join("; ")}</p></details>}
           <div className="grid gap-3 md:grid-cols-2">
             {(["a", "b"] as const).map((side) => {
               const feedback = pair[`feedback_${side}`], evidence = pair[`evidence_${side}`];
@@ -97,7 +103,7 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
                 <p className="text-xs text-slate-500">{feedback.status === "NEW" ? tr.status.New : tr.status.Analyzed}</p>
                 {feedback.excluded && <p className="text-sm text-red-700">{tr.conflictReview.excluded}</p>}
                 <button onClick={() => onOpenFeedback(feedback.id)} className="text-sm text-blue-800 underline">{t.open}</button>
-                <details className="text-xs text-slate-600">
+                {evidence && <details className="text-xs text-slate-600">
                   <summary className="cursor-pointer">{t.details}</summary>
                   <dl className="mt-2 space-y-1 break-words">
                     <dt>{t.normalized}</dt><dd>{evidence.normalized_content}</dd>
@@ -106,7 +112,7 @@ export function FeedbackContradictions({ projectId, onClose, onOpenFeedback, can
                     {evidence.feedback_context && <><dt>{tr.common.context}</dt><dd>{evidence.feedback_context}</dd></>}
                     {evidence.user_segment && <><dt>{tr.common.segment}</dt><dd>{evidence.user_segment}</dd></>}
                   </dl>
-                </details>
+                </details>}
               </div>;
             })}
           </div>

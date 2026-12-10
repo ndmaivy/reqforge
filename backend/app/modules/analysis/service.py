@@ -333,9 +333,24 @@ class AnalysisService:
         analysis_type: AnalysisType | None,
         status: AnalysisStatus | None,
         user_id: UUID,
+        *,
+        requirement_id: UUID | None = None,
     ):
         self.projects.get(project_id, user_id)
-        return self.repository.list(project_id, page, page_size, analysis_type, status)
+        if requirement_id is not None:
+            from app.core.exceptions import DomainError, RequirementNotFound
+
+            requirement = self.session.get(Requirement, requirement_id)
+            if requirement is None or requirement.project_id != project_id:
+                raise RequirementNotFound("Requirement not found")
+            if analysis_type not in (None, AnalysisType.REQUIREMENT_VALIDATION):
+                error = DomainError("requirement_id filters validation runs only")
+                error.status_code = 422
+                error.code = "INVALID_ANALYSIS_FILTER"
+                raise error
+        return self.repository.list(
+            project_id, page, page_size, analysis_type, status, requirement_id
+        )
 
     def list_findings(self, project_id: UUID, user_id: UUID) -> list[ConsistencyFinding]:
         from app.modules.analysis.finding_history import attach_history

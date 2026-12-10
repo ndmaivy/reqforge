@@ -1,6 +1,6 @@
 flowchart TD
     U[Người dùng]
-    FE[Frontend<br/>Next.js + TypeScript]
+    FE[Frontend<br/>Vite + React + TypeScript]
     API[REST API]
     BE[Backend Application<br/>FastAPI + Python]
 
@@ -32,3 +32,23 @@ flowchart TD
 
     AM --> AIS
     AIS --> LLM
+
+    FM --> GETCON[GET contradiction warnings<br/>rules + current stored observations]
+    FM --> POSTCON[Explicit Editor POST<br/>feature flag + consent + idempotency]
+    POSTCON --> RETCON[Independent bounded pair retrieval]
+    RETCON --> RULECON[Preserved rule detector]
+    RETCON --> HYCON[LLM for rule-unrecognized candidates]
+    HYCON --> AIS
+    HYCON --> QUOTECON[Schema and exact source citation validation]
+    QUOTECON --> OBSDB[(feedback_detection_runs)]
+    OBSDB --> GETCON
+    GETCON --> BACON[Existing CON-02 BA Review<br/>Option A + decision history]
+
+    SD[Private Source Documents + immutable anchors]
+    PV[Bounded PDF raster viewer]
+    FM --> SD
+    RM --> SD
+    AM -->|new validation bindings| SD
+    SD --> DB
+    FE -->|JWT/project authorization| PV
+    PV --> SD

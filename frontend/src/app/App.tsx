@@ -188,6 +188,7 @@ function toUiFeedback(feedback: FeedbackDto): FeedbackItem {
         }).format(parsedDate),
     origin: feedback.origin,
     sourceMetadata: feedback.source_metadata,
+    sourceMetadataEditable: feedback.source_metadata_editable,
     recordedAt: feedback.recorded_at,
     createdAt: feedback.created_at,
     isNoise: feedback.is_noise,
@@ -310,7 +311,12 @@ function toUiRequirementIssue(issue: RequirementIssueDto, projectId: string): Re
     type: issueType(issue.issue_type),
     severity: issueSeverity(issue.severity),
     description: issue.description,
-    suggestion: issue.suggestion ?? issue.evidence ?? "Review the source evidence and update the requirement.",
+    suggestion: issue.suggestion?.trim() || "",
+    problematicText: issue.evidence,
+    suggestedChange: issue.suggested_change,
+    suggestedRequirement: issue.suggested_requirement,
+    sourceAnalysisRunId: issue.source_analysis_run_id,
+    relatedRequirementId: issue.requirement_id,
     status: issueStatus(issue.status),
     origin: "requirement",
   };
@@ -319,6 +325,8 @@ function toUiRequirementIssue(issue: RequirementIssueDto, projectId: string): Re
 function toUiConsistencyFinding(finding: ConsistencyFindingDto): RequirementIssue {
   return {
     id: finding.id,
+    relatedRequirementId: finding.requirement_id,
+    sourceAnalysisRunId: finding.analysis_run_id,
     requirementId: finding.requirement_id ?? finding.need_id ?? "Project",
     projectId: finding.project_id,
     type: issueType(finding.finding_type),
@@ -546,9 +554,9 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     await loadFeedback(activeProject.id);
   };
 
-  const previewImport = async (file: File) => {
+  const previewImport = async (file: File, pdfOcr = false) => {
     if (!activeProject) throw new Error("No active project");
-    return previewFeedbackImportRequest(activeProject.id, file);
+    return previewFeedbackImportRequest(activeProject.id, file, pdfOcr);
   };
   const confirmImport = async (payload: import("../types/importPreview").ImportConfirmationRequest): Promise<FeedbackImportResult> => {
     if (!activeProject) throw new Error("No active project");
@@ -572,6 +580,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     content: string,
     category: FeedbackCategory,
     isNoise: boolean,
+    metadata?: import("../types/feedback").FeedbackSourceMetadata | null,
   ): Promise<FeedbackItem> => {
     if (!activeProject) throw new Error("No active project selected.");
     const updated = toUiFeedback(
@@ -579,6 +588,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
         content,
         category: feedbackCategoryToDto[category],
         is_noise: isNoise,
+        ...(metadata !== undefined ? { source_metadata: metadata } : {}),
       }),
     );
     setAllFeedback((prev) => prev.map((item) => (item.id === feedbackId ? updated : item)));
@@ -1025,6 +1035,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
 
           {activeScreen === "analysis" && (
             <Analysis
+              projectId={proj.id}
               requirements={projectRequirements}
               issues={projectIssues}
               needs={projectNeeds}
