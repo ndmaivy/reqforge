@@ -12,6 +12,7 @@ export interface SourceCitation {
 export interface SourceDocument {
   id: string; filename: string; sha256: string; mime_type: string; byte_size: number;
   status: string; expires_at: string | null;
+  project_id?: string; uploaded_by_id?: string; created_at?: string;
 }
 export function documentPath(projectId: string, id = "") {
   return `/api/v1/projects/${encodeURIComponent(projectId)}/documents${id ? `/${encodeURIComponent(id)}` : ""}`;
@@ -21,6 +22,9 @@ export async function sourceCitations(projectId: string, subject: Record<string,
 }
 export async function listSourceDocuments(projectId: string, page = 1) {
   return apiRequest<ListResponse<SourceDocument>>(`${documentPath(projectId)}?page=${page}&page_size=20`);
+}
+export async function getSourceDocument(projectId: string, id: string) {
+  return (await apiRequest<DataResponse<SourceDocument>>(documentPath(projectId, id))).data;
 }
 export async function uploadSourceDocument(projectId: string, file: File) {
   const body = new FormData(); body.append("file", file);

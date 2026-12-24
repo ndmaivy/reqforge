@@ -28,6 +28,7 @@ from app.db.models import (
     ValidationEvidenceLink,
 )
 from app.db.models.enums import FeedbackStatus, ProjectRole
+from app.modules.documents.service import DocumentService
 from app.modules.feedback.filtering import utc_window
 from app.modules.feedback.import_batches import ImportBatchService
 from app.modules.feedback.normalizer import normalize_feedback_content
@@ -45,10 +46,21 @@ class FeedbackService:
     def create(self, project_id: UUID, payload: FeedbackCreate, user_id: UUID) -> Feedback:
         self.projects.get(project_id, user_id, ProjectRole.EDITOR)
         values = payload.model_dump()
+        document_id = values.pop("source_document_id", None)
+        if document_id:
+            self.session.scalar(
+                select(Project.id).where(Project.id == project_id).with_for_update()
+            )
+            self.projects.get(project_id, user_id, ProjectRole.EDITOR)
         values["content"] = normalize_feedback_content(values["content"])
         feedback = self.repository.create(
             Feedback(project_id=project_id, submitted_by_id=user_id, **values)
         )
+        if document_id:
+            self.session.flush()
+            DocumentService(self.session).attach_feedback(
+                project_id, feedback, document_id, user_id
+            )
         self.session.commit()
         self.session.refresh(feedback)
         return feedback
@@ -173,7 +185,19 @@ class FeedbackService:
         if feedback.status is not FeedbackStatus.NEW:
             raise InvalidStateTransition("Only new feedback can be edited")
         changes = payload.model_dump(exclude_unset=True)
-        if "source_metadata" in changes and changes["source_metadata"] != feedback.source_metadata:
+        document_requested = "source_document_id" in changes
+        document_id = changes.pop("source_document_id", None)
+        documents = DocumentService(self.session)
+        anchor = documents.feedback_anchor(project_id, feedback_id) if document_requested else None
+        if anchor and anchor.document_id != document_id:
+            raise InvalidStateTransition(
+                "Saved source evidence cannot be replaced or removed",
+                {"reason": "source_document_immutable"},
+            )
+        new_document = document_requested and document_id is not None and anchor is None
+        if new_document or (
+            "source_metadata" in changes and changes["source_metadata"] != feedback.source_metadata
+        ):
             try:
                 # Full Project gate also serializes new AnalysisRun FK inserts. NOWAIT
                 # avoids waiting in the reverse Feedback->Project lock order.
@@ -199,6 +223,8 @@ class FeedbackService:
             if field == "content" and value is not None:
                 value = normalize_feedback_content(value)
             setattr(feedback, field, value)
+        if new_document:
+            documents.attach_feedback(project_id, feedback, document_id, user_id)
         self.session.commit()
         self.session.refresh(feedback)
         return feedback
@@ -264,7 +290,7 @@ class FeedbackService:
                         "notes": row.get("notes") or None,
                     }
                 )
-                values = payload.model_dump()
+                values = payload.model_dump(exclude={"source_document_id"})
                 values["content"] = normalize_feedback_content(values["content"])
                 validated.append(values)
             except ValidationError as exc:

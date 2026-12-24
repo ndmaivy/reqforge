@@ -314,7 +314,7 @@ def test_confidence_values_and_null_persist_without_overwriting_matched_need(cli
     )
     validation_run = wait_run(client, project_id, validation.json()["data"]["analysis_run_id"])
     assert validation_run["status"] == "COMPLETED"
-    assert validation_run["input_snapshot"]["prompt_version"] == "requirement_validation_v6"
+    assert validation_run["input_snapshot"]["prompt_version"] == "requirement_validation_v7"
     requirement = client.get(f"/api/v1/projects/{project_id}/requirements/{requirement_id}").json()[
         "data"
     ]

@@ -19,6 +19,8 @@ export interface FeedbackDto {
   source_metadata?: FeedbackSourceMetadata | null;
   source_metadata_editable?: boolean | null;
   source_metadata_edit_block_reason?: string | null;
+  source_document?: import("../services/sourceDocuments").SourceDocument | null;
+  source_document_attachable?: boolean | null;
   user_segment: string | null;
   context: string | null;
   notes: string | null;
@@ -42,6 +44,7 @@ export interface FeedbackCreateRequest {
   content: string;
   source?: string | null;
   source_metadata?: FeedbackSourceMetadata | null;
+  source_document_id?: string | null;
   user_segment?: string | null;
   context?: string | null;
   notes?: string | null;
@@ -53,6 +56,7 @@ export interface FeedbackUpdateRequest {
   content?: string;
   source?: string | null;
   source_metadata?: FeedbackSourceMetadata | null;
+  source_document_id?: string | null;
   user_segment?: string | null;
   context?: string | null;
   notes?: string | null;

@@ -41,8 +41,8 @@ export function SourcePageViewer({ projectId, citation, onClose }: {
         <button className="rounded border px-3 py-2" onClick={() => setRotation(r => (r + 90) % 360)}>Xoay 90°</button></>}
         <button className="rounded border px-3 py-2" disabled={downloading} onClick={() => void download()}>Tải file gốc</button>
       </div>
-      <p className="text-xs text-slate-600">Đây là tài liệu gốc. Feedback được BA chỉnh sửa có thể khác đoạn trích này.</p>
-      {!citation.geometry.trusted && <p role="status" className="rounded bg-amber-50 p-2 text-sm">Chưa thể highlight chính xác. {pdf ? "Đang mở trang nguồn để đối chiếu." : "Tải file gốc để đối chiếu."}</p>}
+      <p className="text-xs text-slate-600">{citation.quote ? "Đây là tài liệu gốc. Feedback được BA chỉnh sửa có thể khác đoạn trích này." : "Đây là file gốc được đính kèm để BA đối chiếu; chưa xác minh đoạn văn bản cụ thể liên quan."}</p>
+      {!citation.geometry.trusted && <p role="status" className="rounded bg-amber-50 p-2 text-sm">Chưa thể highlight chính xác. {pdf ? citation.page ? "Đang mở trang nguồn để đối chiếu." : "Chưa xác định trang trích dẫn; đang mở trang 1 để xem tài liệu." : "Tải file gốc để đối chiếu."}</p>}
       {citation.quote && <details open><summary>Đoạn trích nguyên bản</summary><blockquote className="whitespace-pre-wrap border-l-4 pl-3 text-sm">{citation.quote}</blockquote></details>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {pdf && !image && !error && <p role="status">Đang tải trang tài liệu…</p>}

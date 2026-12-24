@@ -189,6 +189,8 @@ function toUiFeedback(feedback: FeedbackDto): FeedbackItem {
     origin: feedback.origin,
     sourceMetadata: feedback.source_metadata,
     sourceMetadataEditable: feedback.source_metadata_editable,
+    sourceDocument: feedback.source_document,
+    sourceDocumentAttachable: feedback.source_document_attachable,
     recordedAt: feedback.recorded_at,
     createdAt: feedback.created_at,
     isNoise: feedback.is_noise,
@@ -581,6 +583,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
     category: FeedbackCategory,
     isNoise: boolean,
     metadata?: import("../types/feedback").FeedbackSourceMetadata | null,
+    sourceDocumentId?: string,
   ): Promise<FeedbackItem> => {
     if (!activeProject) throw new Error("No active project selected.");
     const updated = toUiFeedback(
@@ -589,6 +592,7 @@ function ReqForgeApp({ user, onLogout, initialProject = null, screen = "dashboar
         category: feedbackCategoryToDto[category],
         is_noise: isNoise,
         ...(metadata !== undefined ? { source_metadata: metadata } : {}),
+        ...(sourceDocumentId ? { source_document_id: sourceDocumentId } : {}),
       }),
     );
     setAllFeedback((prev) => prev.map((item) => (item.id === feedbackId ? updated : item)));

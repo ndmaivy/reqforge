@@ -39,6 +39,8 @@ export interface FeedbackItem {
   origin?: FeedbackOriginDto | null;
   sourceMetadata?: FeedbackSourceMetadata | null;
   sourceMetadataEditable?: boolean | null;
+  sourceDocument?: import("../../services/sourceDocuments").SourceDocument | null;
+  sourceDocumentAttachable?: boolean | null;
   recordedAt?: string | null;
   id: string;
   projectId: string;

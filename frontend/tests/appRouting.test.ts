@@ -31,6 +31,8 @@ let metadataSaveFailure = false;
 let versionRows, versionFailure, versionDetailFailure, versionCompareFailure, patchFailure, issueRows;
 let consistencyRows, findingTransitionFailure;
 let validationRuns, validationListFailure, validationDetailFailure;
+let sourceDocumentRows, sourceDocumentUploadFailure;
+const SOURCE_DOC = "88888888-8888-4888-8888-888888888881";
 const originalFetch = globalThis.fetch;
 
 function project(id: string) {
@@ -68,6 +70,7 @@ beforeEach(() => {
   feedbackAnalysisOutput = null; lastRunType = "validation"; matchingGate = null; eligibleNeedsFailure = 0;
   consistencyRows = []; findingTransitionFailure = 0;
   validationRuns = []; validationListFailure = 0; validationDetailFailure = 0;
+  sourceDocumentRows = []; sourceDocumentUploadFailure = null;
   versionRows = []; versionFailure = 0; versionDetailFailure = 0; versionCompareFailure = 0; patchFailure = 0; issueRows = [];
   feedbackFilterContract = "ingestion_v1";
   contradictionRows = []; contradictionFailure = 0;
@@ -87,6 +90,24 @@ beforeEach(() => {
     const method = init.method ?? "GET";
     requests.push({ method, path, query: url.search, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined, ifMatch: new Headers(init.headers).get("If-Match") });
     if (matchingGate) await matchingGate({ path, method, url });
+    if (path.includes("/documents")) {
+      const projectId = path.match(/projects\/([^/]+)/)?.[1];
+      const id = path.match(/documents\/([^/]+)/)?.[1];
+      if (!id && method === "POST") {
+        if (sourceDocumentUploadFailure) return response({ error: { message: "Private parser failure", details: { reason: sourceDocumentUploadFailure } } }, 422);
+        const doc = { id: SOURCE_DOC, project_id: projectId, filename: "source.pdf", sha256: "a".repeat(64), mime_type: "application/pdf", byte_size: 512,
+          status: "STAGED", expires_at: "2027-01-01T00:00:00Z" };
+        sourceDocumentRows.push(doc); return response({ data: doc }, 201);
+      }
+      if (id) {
+        const doc = sourceDocumentRows.find(row => row.id === id && row.project_id === projectId);
+        if (!doc) return response({}, 404);
+        if (path.endsWith("/content")) return new Response("%PDF-original", { headers: { "Content-Type": "application/octet-stream" } });
+        if (path.includes("/pages/")) return new Response(new Uint8Array([137,80,78,71]), { headers: { "Content-Type": "image/png" } });
+        return response({ data: doc });
+      }
+      return response(list(sourceDocumentRows.filter(row => row.project_id === projectId)));
+    }
     if (path.endsWith("/feedback/import/preview")) {
       if (documentPreviewFailure) return response({ error: { message: "Private extraction error", details: { reason: documentPreviewFailure } } }, 422);
       return response({ data: documentPreview });
@@ -253,6 +274,12 @@ beforeEach(() => {
       const created = { id: crypto.randomUUID(), project_id: path.match(/projects\/([^/]+)/)?.[1],
         ...body, status: "NEW", is_noise: false, category: null, created_at: date, updated_at: date,
         origin: { kind: "MANUAL", import_batch: null, batch_position: null } };
+      if (body.source_document_id) {
+        const doc = sourceDocumentRows.find(doc => doc.id === body.source_document_id && doc.project_id === created.project_id);
+        if (!doc) return response({}, 404);
+        doc.status = "AVAILABLE"; doc.expires_at = null;
+        created.source_document = structuredClone(doc); created.source_document_attachable = false;
+      }
       matchingFeedback.push(created);
       return response({ data: created }, 201);
     }
@@ -263,7 +290,14 @@ beforeEach(() => {
       if (feedbackRoute[3] === "similar") return response({ data: [] });
       if (method === "PATCH") {
         if (metadataSaveFailure) return response({ error: { message: "Metadata is read-only after AI use" } }, 409);
-        Object.assign(row, JSON.parse(init.body));
+        const body = JSON.parse(init.body);
+        if (body.source_document_id) {
+          const doc = sourceDocumentRows.find(doc => doc.id === body.source_document_id && doc.project_id === row.project_id);
+          if (!doc) return response({}, 404);
+          doc.status = "AVAILABLE"; doc.expires_at = null;
+          row.source_document = structuredClone(doc); row.source_document_attachable = false;
+        }
+        Object.assign(row, body);
       }
       if (method === "POST" && feedbackRoute[3] === "archive") row.status = "ARCHIVED";
       return response({ data: row });
@@ -386,6 +420,12 @@ beforeEach(() => {
       const row = consistencyRows.find(row => path.includes(row.id));
       Object.assign(row, { status: "DISMISSED", resolution_note: body.reason, resolved_at: date, resolved_by_id: user.id });
       return response({ data: row });
+    }
+    if (path.endsWith("/requirements") && method === "POST") {
+      const body = JSON.parse(init.body);
+      Object.assign(requirement, body, { source_reference: body.source_document_id ? `DOC:${body.source_document_id}` : null });
+      includeRequirement = true;
+      return response({ data: requirement }, 201);
     }
     if (path.endsWith("/requirements") && includeRequirement) return response(list([requirement]));
     if (["feedback", "needs", "requirements", "analysis-runs"].some((suffix) => path.endsWith(`/${suffix}`))) return response({ ...list([]), filter_version: "ingestion_v1" });
@@ -2993,7 +3033,7 @@ test("Tests12 adding manual feedback updates the suspected-pair warning without 
   await click(button("Thêm phản hồi"));
   await change(document.querySelector("textarea"), "Cho phép đăng nhập bằng Google.");
   contradictionRows = [contradictionFixture()];
-  await click(button("Record Feedback"));
+  await click(button("Ghi nhận phản hồi"));
   await until(() => requests.some((r) => r.method === "POST" && r.path.endsWith("/feedback")));
   await until(() => warningBadge()?.textContent === "1");
   assert.equal(matchingFeedback.length, 1);
@@ -3079,12 +3119,12 @@ test("Equivalent prior dismissals are visible but a new Finding remains open for
 test("Recording feedback stores structured source fields separately from notes and original source", async () => {
   await mount(`/projects/${P1}/feedback`);
   await until(() => button("Thêm phản hồi")); await click(button("Thêm phản hồi"));
-  await until(() => document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'));
+  await until(() => document.querySelector('textarea[placeholder="Nhập nội dung phản hồi đã thu thập…"]'));
   assert.ok(document.querySelector('[data-source-metadata-editor]').open, "Source fields are discoverable without expanding a hidden section");
-  await change(document.querySelector('textarea[placeholder="Enter the user\'s feedback..."]'), "New source metadata feedback");
+  await change(document.querySelector('textarea[placeholder="Nhập nội dung phản hồi đã thu thập…"]'), "New source metadata feedback");
   await change(document.querySelector('[aria-label="Tên khảo sát"]'), "Survey May");
   await change(document.querySelector('[aria-label="Mã câu hỏi"]'), "Q-3");
-  await click(button("Record Feedback"));
+  await click(button("Ghi nhận phản hồi"));
   await until(() => requests.some(row => row.method === "POST" && row.path.endsWith('/feedback')));
   const body = requests.find(row => row.method === "POST" && row.path.endsWith('/feedback')).body;
   assert.equal(body.source_metadata.survey_name, "Survey May");
@@ -3103,16 +3143,18 @@ test("Gap4 NEW detail edits and clears source metadata through PATCH, preserving
   await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
   assert.ok(document.querySelector('[data-feedback-detail] [data-source-metadata-editor]').open);
   await change(document.querySelector('[aria-label="Tên khảo sát"]'), "Edited survey");
-  await change(document.querySelector('[aria-label="Mã tham chiếu nguồn"]'), "REF-EDIT");
+  assert.equal(document.querySelector('[aria-label="Mã tham chiếu nguồn"]'), null);
   await click(button("Lưu")); await until(() => !document.querySelector('[data-feedback-detail] textarea'));
   assert.equal(row.source_metadata.survey_name, "Edited survey");
-  assert.equal(row.source_metadata.reference_code, "REF-EDIT");
+  assert.equal(row.source_metadata.reference_code, "REF-1");
   assert.deepEqual(row.origin, originalOrigin);
   assert.ok(text().includes("Edited survey"));
   await click(button("Chỉnh sửa"));
-  for (const label of ["Tên khảo sát", "Mã câu hỏi", "Mã tham chiếu nguồn"]) await change(document.querySelector(`[aria-label="${label}"]`), "");
-  await click(button("Lưu")); await until(() => row.source_metadata === null);
-  assert.equal(requests.filter(r => r.method === "PATCH" && r.path.endsWith(`/feedback/${row.id}`)).at(-1).body.source_metadata, null);
+  for (const label of ["Tên khảo sát", "Mã câu hỏi"]) await change(document.querySelector(`[aria-label="${label}"]`), "");
+  await click(button("Lưu")); await until(() => !document.querySelector('[data-feedback-detail] textarea'));
+  assert.equal(row.source_metadata.reference_code, "REF-1");
+  assert.equal(row.source_metadata.survey_name, undefined);
+  assert.equal(requests.filter(r => r.method === "PATCH" && r.path.endsWith(`/feedback/${row.id}`)).at(-1).body.source_metadata.reference_code, "REF-1");
 });
 
 test("Gap4 metadata draft survives rejection, Cancel restores source and consumed NEW stays read-only", async () => {
@@ -3499,4 +3541,152 @@ test("Only historical issues do not inflate latest validation summary and Viewer
   assert.ok(document.querySelector(`[data-validation-issue='${OLD_VALIDATION_ISSUE}'] a`));
   assert.equal(button("Áp dụng gợi ý"), undefined);
   assert.equal(button("Chỉnh sửa Requirement"), undefined);
+});
+
+async function openSourceFeedbackForm() {
+  await mount(`/projects/${P1}/feedback`);
+  await until(() => button("Thêm phản hồi")); await click(button("Thêm phản hồi"));
+  await until(() => document.querySelector("[data-source-document-picker] input[type=file]") && !document.querySelector("[data-source-document-picker]").disabled);
+  await change(document.querySelector('textarea[placeholder="Nhập nội dung phản hồi đã thu thập…"]'), "Feedback with verifiable source.");
+}
+async function uploadFeedbackSource() {
+  const input = document.querySelector("[data-source-document-picker] input[type=file]");
+  Object.defineProperty(input, "files", { value: [new File(["%PDF-test"], "source.pdf", { type: "application/pdf" })], configurable: true });
+  await React.act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+}
+function availableSource(project = P1) {
+  return { id: SOURCE_DOC, project_id: project, filename: "interview-source.pdf", mime_type: "application/pdf", sha256: "b".repeat(64), byte_size: 1024, status: "AVAILABLE", expires_at: null };
+}
+test("Feedback Create replaces free reference with real upload; only explicit Save binds its document ID", async () => {
+  await openSourceFeedbackForm();
+  assert.equal(document.querySelector('input[placeholder="e.g. Interview-21"]'), null);
+  assert.equal(document.querySelector('[aria-label="Mã tham chiếu nguồn"]'), null);
+  await uploadFeedbackSource();
+  await until(() => document.querySelector("[data-selected-source-document]"));
+  const summary = document.querySelector("[data-selected-source-document]");
+  assert.ok(summary.textContent.includes("source.pdf"));
+  assert.ok(summary.textContent.includes("PDF"));
+  assert.ok(summary.textContent.includes("chờ lưu biểu mẫu"));
+  assert.equal(requests.filter(row => row.method === "POST" && row.path.endsWith("/feedback")).length, 0);
+  await click(button("Ghi nhận phản hồi"));
+  await until(() => matchingFeedback.length === 1);
+  const saved = requests.find(row => row.method === "POST" && row.path.endsWith("/feedback")).body;
+  assert.equal(saved.source_document_id, SOURCE_DOC);
+  assert.equal(saved.source_metadata?.reference_code, undefined);
+  await openFeedbackRow(matchingFeedback[0].content);
+  assert.ok(requests.some(row => row.path.endsWith(`/feedback/${matchingFeedback[0].id}`)));
+  assert.equal(matchingFeedback[0].source_document.id, SOURCE_DOC);
+});
+test("Feedback attachment view is document-only and clear/cancel never creates Feedback or deletes retained sources", async () => {
+  sourceDocumentRows = [availableSource()];
+  await openSourceFeedbackForm();
+  await change(document.querySelector('[aria-label="Chọn tài liệu nguồn"]'), SOURCE_DOC);
+  await until(() => button("Xem tài liệu"));
+  await click(button("Xem tài liệu"));
+  await until(() => document.querySelector("[data-source-page]"));
+  assert.equal(document.querySelectorAll("[data-source-highlight]").length, 0);
+  assert.ok(text().includes("Chưa xác định trang trích dẫn"));
+  assert.ok(requests.some(row => row.path.endsWith(`/documents/${SOURCE_DOC}/pages/1`)));
+  assert.ok(!requests.some(row => row.method === "DELETE"));
+  assert.equal(matchingFeedback.length, 0);
+});
+test("Feedback upload error preserves draft and blocks Save until explicit clear; no file remains allowed", async () => {
+  await openSourceFeedbackForm(); sourceDocumentUploadFailure = "ATTACHMENT_UNAVAILABLE";
+  await uploadFeedbackSource();
+  await until(() => text().includes("Bộ kiểm tra PDF chưa sẵn sàng"));
+  assert.ok(button("Ghi nhận phản hồi").disabled);
+  assert.equal(document.querySelector("textarea").value, "Feedback with verifiable source.");
+  assert.equal(matchingFeedback.length, 0);
+  await click(button("Bỏ lựa chọn và tiếp tục không có file"));
+  assert.ok(!button("Ghi nhận phản hồi").disabled);
+  await click(button("Ghi nhận phản hồi"));
+  await until(() => matchingFeedback.length === 1);
+  assert.equal(requests.find(row => row.method === "POST" && row.path.endsWith("/feedback")).body.source_document_id, undefined);
+});
+test("Feedback upload in progress disables Save and Cancel does not create feedback or a batch", async () => {
+  let release; const waiting = new Promise(resolve => { release = resolve; });
+  matchingGate = async ({ path, method }) => { if (path.endsWith("/documents") && method === "POST") await waiting; };
+  await openSourceFeedbackForm(); await uploadFeedbackSource();
+  assert.ok(button("Ghi nhận phản hồi").disabled);
+  await click(button("Hủy"));
+  await React.act(async () => { release(); await waiting; });
+  assert.equal(matchingFeedback.length, 0);
+  assert.ok(!requests.some(row => row.path.endsWith("/feedback") && row.method === "POST"));
+  assert.ok(!requests.some(row => row.path.includes("/import/confirm")));
+});
+test("Feedback Edit can first attach a permitted document while retaining legacy descriptive reference", async () => {
+  setupFileOrigins(); const row = matchingFeedback[0];
+  row.status = "NEW"; row.source_metadata_editable = true; row.source_document_attachable = true;
+  row.source_metadata = { schema_version: 1, reference_code: "Interview-21" };
+  sourceDocumentRows = [availableSource()];
+  await mount(`/projects/${P1}/feedback`); await until(() => text().includes(row.content));
+  await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
+  await until(() => document.querySelector('[aria-label="Chọn tài liệu nguồn"] option[value="'+SOURCE_DOC+'"]'));
+  await change(document.querySelector('[aria-label="Chọn tài liệu nguồn"]'), SOURCE_DOC);
+  await click(button("Lưu"));
+  await until(() => row.source_document?.id === SOURCE_DOC);
+  assert.equal(row.source_metadata.reference_code, "Interview-21");
+  assert.equal(requests.find(row => row.method === "PATCH").body.source_document_id, SOURCE_DOC);
+});
+test("Saved Feedback source stays read-only during content Edit; no replacement or reference mutation is sent", async () => {
+  setupFileOrigins(); const row = matchingFeedback[0]; row.status = "NEW";
+  row.source_document = availableSource(); row.source_document_attachable = false;
+  row.source_metadata = { schema_version: 1, reference_code: "legacy-code" };
+  sourceDocumentRows = [availableSource()];
+  await mount(`/projects/${P1}/feedback`); await until(() => text().includes(row.content));
+  await openFeedbackRow(row.content); await click(button("Chỉnh sửa"));
+  await until(() => document.querySelector("[data-selected-source-document]"));
+  assert.equal(document.querySelector("[data-source-document-picker] input[type=file]"), null);
+  assert.equal(button("Bỏ lựa chọn"), undefined);
+  await change(document.querySelector("[data-feedback-detail] textarea"), "Edited live content, same file.");
+  await click(button("Lưu")); await until(() => row.content === "Edited live content, same file.");
+  const saved = requests.find(row => row.method === "PATCH").body;
+  assert.equal(saved.source_document_id, undefined);
+  assert.equal(row.source_document.id, SOURCE_DOC);
+  assert.equal(row.source_metadata.reference_code, "legacy-code");
+});
+test("Feedback file choice lists only the current Project and removing a selection saves no false source", async () => {
+  sourceDocumentRows = [availableSource(P2)];
+  await openSourceFeedbackForm();
+  assert.equal(document.querySelector('[aria-label="Chọn tài liệu nguồn"] option[value="'+SOURCE_DOC+'"]'), null);
+  await uploadFeedbackSource(); await until(() => button("Bỏ lựa chọn"));
+  await click(button("Bỏ lựa chọn")); await click(button("Ghi nhận phản hồi"));
+  await until(() => matchingFeedback.length === 1);
+  assert.equal(matchingFeedback[0].source_document, undefined);
+});
+test("Requirement Create uses one Vietnamese source picker and accepts a selected real document", async () => {
+  sourceDocumentRows = [availableSource()];
+  await mount(`/projects/${P1}/requirements`);
+  await until(() => button("Tạo yêu cầu")); await click(button("Tạo yêu cầu"));
+  await until(() => document.querySelector('[aria-label="Chọn tài liệu nguồn"] option[value="'+SOURCE_DOC+'"]'));
+  assert.equal(document.querySelectorAll("[data-source-document-picker]").length, 1);
+  assert.ok(text().includes("Nguồn xác định yêu cầu"));
+  assert.ok(!text().includes("Upload PDF bằng chứng"));
+  await change(document.querySelector('[aria-label="Chọn tài liệu nguồn"]'), SOURCE_DOC);
+  await until(() => document.querySelector("[data-selected-source-document]")?.textContent.includes("interview-source.pdf"));
+  assert.equal(requests.filter(row => row.method === "POST" && row.path.endsWith("/requirements")).length, 0);
+  await change(document.querySelector('input[placeholder="Ví dụ: Gửi thông báo theo sự kiện"]'), "Document-backed requirement");
+  await change(document.querySelector('textarea[placeholder="Mô tả chức năng, hành vi hoặc ràng buộc của hệ thống…"]'), "The system shall send a notification according to source evidence.");
+  const label = [...document.querySelectorAll("label")].find(label => label.textContent.startsWith("Nguồn xác định yêu cầu"));
+  await change(label.parentElement.querySelector("select"), "MANUAL");
+  await click([...document.querySelectorAll("button")].filter(button => button.textContent.trim() === "Tạo yêu cầu").at(-1));
+  await until(() => requests.some(row => row.method === "POST" && row.path.endsWith("/requirements")));
+  const saved = requests.find(row => row.method === "POST" && row.path.endsWith("/requirements")).body;
+  assert.equal(saved.source_document_id, SOURCE_DOC);
+  assert.equal(saved.source_reference, undefined);
+});
+test("Pending Feedback upload cannot bind an old Project file after switching Project", async () => {
+  let release; const waiting = new Promise(resolve => { release = resolve; });
+  matchingGate = async ({ path, method }) => { if (path === `/api/v1/projects/${P1}/documents` && method === "POST") await waiting; };
+  await openSourceFeedbackForm(); await uploadFeedbackSource();
+  await click([...document.querySelectorAll("button")].find(item => item.querySelector("p")?.textContent.trim() === "Routing Project One"));
+  await click(document.querySelector(`a[href='/projects/${P2}/feedback']`));
+  await until(() => dom.window.location.pathname.includes(P2));
+  await React.act(async () => { release(); await waiting; });
+  if (!button("Ghi nhận phản hồi")) await click(button("Thêm phản hồi"));
+  await until(() => button("Ghi nhận phản hồi"));
+  assert.equal(document.querySelector('[aria-label="Chọn tài liệu nguồn"]').value, "");
+  assert.ok(!button("Ghi nhận phản hồi").disabled);
+  assert.ok(!document.querySelector("[data-selected-source-document]"));
+  assert.equal(matchingFeedback.length, 0);
 });

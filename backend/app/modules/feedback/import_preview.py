@@ -276,7 +276,8 @@ class ImportPreviewService:
                 raise ImportPreviewError(
                     "Invalid feedback fields; correct or remove this row"
                 ) from exc
-            values = fields.model_dump()
+            # Import binds the original document from its signed preview, never a row ID.
+            values = fields.model_dump(exclude={"source_document_id"})
             values["content"] = normalize_feedback_content(values["content"])
             total += sum(len(str(value or "")) for value in values.values())
             chosen.append((row, values))

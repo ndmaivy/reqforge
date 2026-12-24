@@ -197,12 +197,26 @@ def potential_contradictions(
 
 
 def _single_feedback_response(session: Session, feedback) -> FeedbackResponse:
+    from app.modules.documents.schemas import SourceDocumentResponse
+    from app.modules.documents.service import DocumentService, public_document
+
     response = FeedbackResponse.model_validate(feedback)
     (response.source_metadata_editable, response.source_metadata_edit_block_reason) = (
         FeedbackService(session).source_metadata_edit_state(feedback)
     )
     response.origin = FeedbackOriginResponse.model_validate(
         FeedbackService(session).describe_origin(feedback)
+    )
+    documents = DocumentService(session)
+    document = documents.feedback_document(feedback.project_id, feedback.id)
+    response.source_document = (
+        SourceDocumentResponse.model_validate(public_document(document)) if document else None
+    )
+    response.source_document_attachable = (
+        response.source_metadata_editable is True
+        and documents.feedback_anchor(feedback.project_id, feedback.id) is None
+        and feedback.import_batch_id is None
+        and feedback.public_form_id is None
     )
     return response
 

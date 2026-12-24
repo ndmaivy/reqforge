@@ -1,7 +1,7 @@
 import type { FeedbackSourceMetadata as Metadata } from "../../types/feedback";
 
 const labels = {
-  reference_code: "Mã tham chiếu nguồn", survey_name: "Tên khảo sát", question_code: "Mã câu hỏi",
+  reference_code: "Mã tham chiếu mô tả (không phải bằng chứng file)", survey_name: "Tên khảo sát", question_code: "Mã câu hỏi",
   session_code: "Mã phiên phỏng vấn / kiểm thử", product_version: "Phiên bản sản phẩm", platform: "Nền tảng", rating: "Điểm đánh giá (1–5)",
 };
 
@@ -10,7 +10,7 @@ export function FeedbackSourceMetadataView({ value }: { value?: Metadata | null 
   return <section className="space-y-2 rounded border p-3 text-sm" aria-label="Metadata riêng của nguồn">
     <h3 className="font-semibold">Metadata riêng của nguồn</h3>
     {entries.length ? entries.map(([key, val]) => <p key={key} className="break-words">{labels[key as keyof typeof labels]}: {String(val)}</p>) : <p className="text-slate-500">Chưa có metadata nguồn được ghi nhận.</p>}
-    <p className="text-xs text-slate-500">Thông tin nguồn thu thập; provenance của file được hiển thị riêng ở Nguồn phản hồi.</p>
+    <p className="text-xs text-slate-500">Thông tin mô tả nguồn thu thập, không chứng minh có file gốc. Tài liệu kiểm chứng được hiển thị riêng.</p>
   </section>;
 }
 

@@ -370,7 +370,7 @@ def test_generation_and_validation_paths_use_their_structured_schemas():
 def test_confidence_prompt_versions_are_bumped():
     assert FEEDBACK_PROMPT_VERSION == "feedback_analysis_v3"
     assert GENERATION_PROMPT_VERSION == "requirement_generation_v3"
-    assert VALIDATION_PROMPT_VERSION == "requirement_validation_v6"
+    assert VALIDATION_PROMPT_VERSION == "requirement_validation_v7"
 
 
 @pytest.mark.parametrize(

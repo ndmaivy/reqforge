@@ -22,8 +22,7 @@ def upload_document(
     session=Depends(get_session),
     user=Depends(get_current_user),
 ):
-    from app.modules.feedback.file_extraction import extract_isolated
-    from app.modules.feedback.import_preview import ImportPreviewService
+    from app.modules.documents.pdf_attachment import validate_attachment
 
     service = DocumentService(session)
     service.gate(project_id, user.id, ProjectRole.EDITOR)
@@ -35,13 +34,9 @@ def upload_document(
         file.file.close()
     if not name.lower().endswith(".pdf") or len(name) > 255 or any(ord(c) < 32 for c in name):
         raise ImportFileError("Phase 1 source references require a PDF", {"reason": "INVALID_FILE"})
-    # Same bounded active-content/page checks as Import, never an unvalidated attachment.
-    extract_isolated(
-        content,
-        name,
-        ImportPreviewService(session, settings).limits(
-            pdf_ocr=settings.import_pdf_ocr_enabled,
-        ),
+    # A source attachment needs safety validation, not text extraction or OCR.
+    validate_attachment(
+        content, max_bytes=settings.max_import_bytes, max_pages=settings.import_pdf_max_pages,
     )
     row = service.stage(project_id, user.id, name, content, settings.import_preview_ttl_seconds)
     session.commit()

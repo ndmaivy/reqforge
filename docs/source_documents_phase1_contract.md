@@ -12,7 +12,8 @@ cancellation and requirement attachment require EDITOR. Staged documents are vis
 only to their uploader. Available bytes and anchors are immutable, retained after safe
 Import Undo; feedback lookup after Undo remains 404. No source document delete API.
 
-* `POST /projects/{project_id}/documents`: multipart PDF, validated in isolated parser;
+* `POST /projects/{project_id}/documents`: multipart PDF, validated in a bounded safety
+  subprocess (structure/pages/encryption/active content), without text extraction or OCR;
   creates a staged document (same TTL/quota as import). No feedback is created.
 * `GET /projects/{project_id}/documents`: paginated available documents and own unexpired
   staged documents. Never includes storage keys/bytes. Stable newest-first ordering.
@@ -38,6 +39,14 @@ verified reference. Backend verifies same-project bytes/hash and assigns `DOC:<u
 the citation and content version commit together. A legacy `source_reference` string
 remains readable/writable for compatibility but never suppresses missing-evidence
 warnings by itself. Feedback metadata reference codes retain their descriptive meaning.
+
+Feedback Create/Edit now accept optional UUID `source_document_id` using the existing
+document/anchor schema. First manual attachment creates an immutable document-level
+anchor: no quote/page/rectangles, trusted=false, explicit attachment version and actor.
+The old UI reference-code field is replaced by a file picker; legacy metadata remains
+readable and never becomes a file citation. No-file interviews remain valid. Existing
+Import/OCR anchors cannot be replaced, and used Feedback cannot silently acquire a new
+source. See `feedback_source_attachment_contract.md` for guards and compatibility.
 
 Geometry: top-left normalized rectangles in the rendered page orientation, immutable
 page width/height/rotation and extraction method. Text mapping requires exactly one

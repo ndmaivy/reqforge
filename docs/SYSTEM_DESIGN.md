@@ -776,6 +776,15 @@ missing-evidence checks alone. New validation input snapshots capture source anc
 bindings; old snapshots are not backfilled. See `source_documents_phase1_contract.md`
 and `source_documents_phase1_manual_e2e.md` for boundaries and verification evidence.
 
+Feedback Create/Edit distinguishes descriptive reference metadata from an actual source
+document. Optional source_document_id binds only a same-Project, integrity-checked file,
+reusing immutable SourceAnchor with document-only/untrusted geometry and no invented
+quote. First attachment on Edit rechecks unused NEW eligibility under the existing
+publication gates; Import/OCR and consumed source bindings stay unchanged. Attachment
+upload validates PDF safety in a bounded subprocess without extracting candidates/OCR;
+Import Preview retains its extraction workflow. No additional schema revision is needed.
+See `feedback_source_attachment_contract.md` and its implementation/Manual checklist.
+
 ### Phase 2 — Validation guidance and per-Requirement run history
 
 Analysis issue links bind Project/Requirement and optional Issue/run UUIDs to Requirement

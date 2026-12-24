@@ -3,7 +3,7 @@ import { validValidationId, validationRequirementPath } from "../../utils/valida
 import { ValidationIssueGuidance } from "./ValidationIssueGuidance";
 import { RequirementValidationHistory } from "./RequirementValidationHistory";
 import { SourceEvidence } from "./SourceEvidence";
-import { SourceDocumentPicker } from "./SourceDocumentPicker";
+import { SourceDocumentPicker, type SourceUploadState } from "./SourceDocumentPicker";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, Sparkles, AlertTriangle, CheckCircle, X, ChevronRight, Edit2, Loader, Info, ExternalLink, ChevronDown, Plus, Shield, FileText, BookOpen } from "lucide-react";
 import { toast } from "sonner";
@@ -1423,6 +1423,7 @@ export function Requirements({
   const [createForm, setCreateForm] = useState(emptyCreateForm());
   const [createErrors, setCreateErrors] = useState<Partial<Record<string, string>>>({});
   const [creating, setCreating] = useState(false);
+  const [sourceUploadState, setSourceUploadState] = useState<SourceUploadState>("idle");
 
   const showGen = showGenerateModal || localShowGen;
   const closeGen = () => { setLocalShowGen(false); onCloseGenerateModal?.(); setGenSelected(new Set()); };
@@ -1488,6 +1489,7 @@ export function Requirements({
   };
 
   const handleCreate = async () => {
+    if (creating || sourceUploadState !== "idle") return;
     const errs: Partial<Record<string, string>> = {};
     if (!createForm.title.trim()) errs.title = `${tr.common.title} ${tr.common.required}`;
     if (!createForm.description.trim()) errs.description = `${tr.common.description} ${tr.common.required}`;
@@ -1952,21 +1954,21 @@ export function Requirements({
 
       {/* Create Requirement Modal */}
       {showCreate && (
-        <Modal title="Create Requirement" subtitle="Add an existing, stakeholder-defined, policy-driven, or manually authored requirement." onClose={() => { setShowCreate(false); setCreateForm(emptyCreateForm()); setCreateErrors({}); }} width="560px">
+        <Modal title="Tạo yêu cầu" subtitle="Ghi nhận yêu cầu do BA, bên liên quan hoặc chính sách xác định." onClose={() => { setShowCreate(false); setCreateForm(emptyCreateForm()); setCreateErrors({}); setSourceUploadState("idle"); }} width="560px">
           <div className="px-5 py-5 space-y-4">
             <div>
-              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Title <span style={{ color: "#DC2626" }}>*</span></label>
+              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Tiêu đề <span style={{ color: "#DC2626" }}>*</span></label>
               <input type="text" value={createForm.title} onChange={(e) => { setCreateForm(f => ({ ...f, title: e.target.value })); setCreateErrors(e2 => ({ ...e2, title: undefined })); }}
-                placeholder="e.g. Secure password storage"
+                placeholder="Ví dụ: Gửi thông báo theo sự kiện"
                 className="w-full rounded-md border px-3 py-2 outline-none"
                 style={{ borderColor: createErrors.title ? "#DC2626" : "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
               {createErrors.title && <p style={{ fontSize: "11.5px", color: "#DC2626", marginTop: "3px" }}>{createErrors.title}</p>}
             </div>
 
             <div>
-              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Description <span style={{ color: "#DC2626" }}>*</span></label>
+              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Nội dung yêu cầu <span style={{ color: "#DC2626" }}>*</span></label>
               <textarea value={createForm.description} onChange={(e) => { setCreateForm(f => ({ ...f, description: e.target.value })); setCreateErrors(e2 => ({ ...e2, description: undefined })); }}
-                rows={3} placeholder="Describe the capability, behavior, or constraint the system must satisfy..."
+                rows={3} placeholder="Mô tả chức năng, hành vi hoặc ràng buộc của hệ thống…"
                 className="w-full rounded-md border px-3 py-2 outline-none resize-none"
                 style={{ borderColor: createErrors.description ? "#DC2626" : "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
               {createErrors.description && <p style={{ fontSize: "11.5px", color: "#DC2626", marginTop: "3px" }}>{createErrors.description}</p>}
@@ -1974,52 +1976,52 @@ export function Requirements({
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Type <span style={{ color: "#DC2626" }}>*</span></label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Loại yêu cầu <span style={{ color: "#DC2626" }}>*</span></label>
                 <select value={createForm.type} onChange={(e) => setCreateForm(f => ({ ...f, type: e.target.value as RequirementType }))}
                   className="w-full rounded-md border px-3 py-2 outline-none"
                   style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }}>
-                  {REQ_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  {REQ_TYPES.map((t) => <option key={t} value={t}>{requirementTypeLabel(t, tr)}</option>)}
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Source <span style={{ color: "#DC2626" }}>*</span></label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Nguồn xác định yêu cầu <span style={{ color: "#DC2626" }}>*</span></label>
                 <select value={createForm.sourceOption} onChange={(e) => { setCreateForm(f => ({ ...f, sourceOption: e.target.value as RequirementSourceType })); setCreateErrors(e2 => ({ ...e2, sourceOption: undefined })); }}
                   className="w-full rounded-md border px-3 py-2 outline-none"
                   style={{ borderColor: createErrors.sourceOption ? "#DC2626" : "var(--border)", fontSize: "13px", background: "#F8FAFC" }}>
-                  <option value="">Select source...</option>
-                  {REQ_SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  <option value="">Chọn nguồn…</option>
+                  {REQ_SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{sourceCfg[s.value].label}</option>)}
                 </select>
                 {createErrors.sourceOption && <p style={{ fontSize: "11.5px", color: "#DC2626", marginTop: "3px" }}>{createErrors.sourceOption}</p>}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-4">
               <div>
-                <SourceDocumentPicker projectId={projectId} value={createForm.sourceRef} onChange={id => setCreateForm(f => ({ ...f, sourceRef: id }))} />
+                <SourceDocumentPicker projectId={projectId} value={createForm.sourceRef} onChange={id => setCreateForm(f => ({ ...f, sourceRef: id }))} onUploadStateChange={setSourceUploadState} />
               </div>
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Related User Need <span style={{ fontSize: "11px", color: "#94A3B8" }}>(optional)</span></label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Nhu cầu người dùng liên quan <span style={{ fontSize: "11px", color: "#94A3B8" }}>(không bắt buộc)</span></label>
                 <select value={createForm.relatedNeedId} onChange={(e) => setCreateForm(f => ({ ...f, relatedNeedId: e.target.value }))}
                   className="w-full rounded-md border px-3 py-2 outline-none"
                   style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }}>
-                  <option value="">None</option>
+                  <option value="">Không liên kết</option>
                   {confirmedNeeds.map((n) => <option key={n.id} value={n.id}>{n.id} — {n.title}</option>)}
                 </select>
               </div>
             </div>
 
             <div>
-              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Additional Context <span style={{ fontSize: "11px", color: "#94A3B8" }}>(optional)</span></label>
+              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Ngữ cảnh bổ sung <span style={{ fontSize: "11px", color: "#94A3B8" }}>(không bắt buộc)</span></label>
               <input type="text" value={createForm.context} onChange={(e) => setCreateForm(f => ({ ...f, context: e.target.value }))}
-                placeholder="Background, constraints, or rationale..."
+                placeholder="Bối cảnh, ràng buộc hoặc lý do…"
                 className="w-full rounded-md border px-3 py-2 outline-none"
                 style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
             </div>
           </div>
           <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: "var(--border)" }}>
-            <button onClick={() => { setShowCreate(false); setCreateForm(emptyCreateForm()); setCreateErrors({}); }} className="px-4 py-2 rounded-md border hover:bg-gray-50" style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>Cancel</button>
-            <button onClick={() => void handleCreate()} disabled={creating} className="flex items-center gap-2 px-4 py-2 rounded-xl text-white hover:opacity-90 disabled:opacity-60" style={{ background: "var(--primary)", fontSize: "13px", fontWeight: 500 }}>
-              {creating ? <><Loader size={12} className="animate-spin" /> Creating...</> : <><Plus size={12} /> Create Requirement</>}
+            <button onClick={() => { setShowCreate(false); setCreateForm(emptyCreateForm()); setCreateErrors({}); setSourceUploadState("idle"); }} className="px-4 py-2 rounded-md border hover:bg-gray-50" style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>Hủy</button>
+            <button onClick={() => void handleCreate()} disabled={creating || sourceUploadState !== "idle"} className="flex items-center gap-2 px-4 py-2 rounded-xl text-white hover:opacity-90 disabled:opacity-60" style={{ background: "var(--primary)", fontSize: "13px", fontWeight: 500 }}>
+              {creating ? <><Loader size={12} className="animate-spin" /> Đang tạo…</> : <><Plus size={12} /> Tạo yêu cầu</>}
             </button>
           </div>
         </Modal>

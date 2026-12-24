@@ -1,6 +1,7 @@
 import { SourceEvidence } from "./SourceEvidence";
 import { cancelSourcePreview } from "../../services/sourceDocuments";
 import { FeedbackSourceMetadataEditor, FeedbackSourceMetadataView, sourceMetadataPayload } from "./FeedbackSourceMetadata";
+import { SourceDocumentPicker, type SourceUploadState } from "./SourceDocumentPicker";
 import { feedbackAction, feedbackPrimary } from "./feedbackActions";
 import { useContradictionWarning } from "../hooks/useContradictionWarning";
 import { feedbackViewParams, feedbackViews, readFeedbackView, type FeedbackView } from "../../utils/feedbackWorkspace";
@@ -67,7 +68,7 @@ interface FeedbackDetailProps {
   item: FeedbackItem;
   onClose: () => void;
   onArchive: () => void;
-  onSave: (text: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null) => Promise<void>;
+  onSave: (text: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null, sourceDocumentId?: string) => Promise<void>;
   onAnalyze: () => void;
   similar: SimilarFeedbackDto[];
   similarLoading: boolean;
@@ -84,6 +85,8 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
   const [editCat, setEditCat] = useState<FeedbackCategory>(item.category);
   const [editIsNoise, setEditIsNoise] = useState(item.isNoise);
   const [editMetadata, setEditMetadata] = useState(item.sourceMetadata ?? { schema_version: 1 as const });
+  const [editDocumentId, setEditDocumentId] = useState("");
+  const [documentUploadState, setDocumentUploadState] = useState<SourceUploadState>("idle");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -122,7 +125,9 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
         <FeedbackOrigin origin={item.origin} onOpenBatch={onOpenImportBatch} />
         <SourceEvidence projectId={item.projectId} subject={{ feedback_id: item.id }} />
         <FeedbackSourceMetadataView value={item.sourceMetadata} />
-        {editing && item.sourceMetadataEditable === true && <FeedbackSourceMetadataEditor value={editMetadata} onChange={setEditMetadata} />}
+        {editing && item.sourceMetadataEditable === true && <FeedbackSourceMetadataEditor showReference={false} value={editMetadata} onChange={setEditMetadata} />}
+        {editing && (item.sourceDocument || item.sourceDocumentAttachable === true) && <SourceDocumentPicker projectId={item.projectId} value={item.sourceDocument?.id ?? editDocumentId} readOnly={Boolean(item.sourceDocument)} onChange={setEditDocumentId} onUploadStateChange={setDocumentUploadState} />}
+        {editing && !item.sourceDocument && item.sourceDocumentAttachable !== true && <p className="text-xs text-amber-800">Không thể gắn lại tài liệu nguồn: Feedback đã được sử dụng, có provenance Import/public form hoặc backend chưa xác minh điều kiện. Nguồn lịch sử được giữ nguyên.</p>}
         {editing && item.sourceMetadataEditable !== true && <p className="text-sm text-amber-800">Metadata nguồn chỉ đọc: Feedback đã được sử dụng hoặc backend chưa xác minh quyền sửa. Nội dung lịch sử được giữ nguyên.</p>}
 
         {/* Meta */}
@@ -220,13 +225,13 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
         {editing ? (
           <div className="flex gap-2">
             <button onClick={async () => {
-              if (!editText.trim() || saving) return;
+              if (!editText.trim() || saving || documentUploadState !== "idle") return;
               setSaving(true);
               setSaveError(null);
               try {
                 const metadata = sourceMetadataPayload(editMetadata);
                 const changedMetadata = JSON.stringify(metadata) !== JSON.stringify(sourceMetadataPayload(item.sourceMetadata));
-                await onSave(editText.trim(), editCat, editIsNoise, item.sourceMetadataEditable === true && changedMetadata ? metadata : undefined);
+                await onSave(editText.trim(), editCat, editIsNoise, item.sourceMetadataEditable === true && changedMetadata ? metadata : undefined, item.sourceDocumentAttachable === true && editDocumentId ? editDocumentId : undefined);
                 setEditing(false);
                 toast.success(tr.feedback.changesSaved);
               } catch (error) {
@@ -235,18 +240,18 @@ function FeedbackDetail({ item, onClose, onArchive, onSave, onAnalyze, similar, 
                 setSaving(false);
               }
             }}
-              disabled={saving || !editText.trim()}
+              disabled={saving || !editText.trim() || documentUploadState !== "idle"}
               className="flex-1 py-2 rounded-md text-white text-center hover:opacity-90"
               style={{ background: "#059669", fontSize: "12.5px", fontWeight: 500 }}>
               {saving ? tr.common.saving : tr.common.save}
             </button>
-            <button disabled={saving} onClick={() => { setEditing(false); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setSaveError(null); }}
+            <button disabled={saving} onClick={() => { setEditing(false); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setEditDocumentId(""); setDocumentUploadState("idle"); setSaveError(null); }}
               className="px-3 py-2 rounded-md border hover:bg-gray-50"
               style={{ borderColor: "var(--border)", fontSize: "12.5px" }}>{tr.common.cancel}</button>
           </div>
         ) : (
           <div className="flex gap-2">
-            <button onClick={() => { setEditing(true); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setSaveError(null); }} className="flex-1 py-2 rounded-md border hover:bg-gray-50 text-center"
+            <button onClick={() => { setEditing(true); setEditText(item.text); setEditCat(item.category); setEditIsNoise(item.isNoise); setEditMetadata(item.sourceMetadata ?? { schema_version: 1 }); setEditDocumentId(""); setDocumentUploadState("idle"); setSaveError(null); }} className="flex-1 py-2 rounded-md border hover:bg-gray-50 text-center"
               style={{ borderColor: "var(--border)", fontSize: "12.5px", color: "#374151" }}>{tr.common.edit}</button>
             <button onClick={onArchive} className="flex-1 py-2 rounded-md border hover:bg-red-50 text-center"
               style={{ borderColor: "#FCA5A5", fontSize: "12.5px", color: "#DC2626" }}>{tr.common.archive}</button>
@@ -584,7 +589,7 @@ interface FeedbackManagementProps {
   onConfirmImport: (request: ImportConfirmationRequest) => Promise<FeedbackImportResult>;
   onLoadFeedbackDetail: (feedbackId: string) => Promise<FeedbackItem>;
   onLoadSimilarFeedback: (feedbackId: string) => Promise<SimilarFeedbackDto[]>;
-  onSaveFeedback: (feedbackId: string, content: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null) => Promise<FeedbackItem>;
+  onSaveFeedback: (feedbackId: string, content: string, category: FeedbackCategory, isNoise: boolean, metadata?: import("../../types/feedback").FeedbackSourceMetadata | null, sourceDocumentId?: string) => Promise<FeedbackItem>;
   onArchiveFeedback: (feedbackId: string) => Promise<FeedbackItem>;
   onDeleteFeedback: (feedbackId: string) => Promise<void>;
   onOpenNeed?: (needId: string) => void;
@@ -707,7 +712,7 @@ export function FeedbackManagement({
   const showImport = showImportModal || localShowImport;
   const showPublicLinkVisible = showPublicLink || showPublicLinkModal;
   const showAnalyze = localShowAnalyze || showAnalyzeModal;
-  const closeRecord = () => { setLocalShowRecord(false); onCloseAddModal?.(); setRecordForm(emptyRecord()); setRecordError(""); setRecordSubmitError(null); };
+  const closeRecord = () => { setLocalShowRecord(false); onCloseAddModal?.(); setRecordForm(emptyRecord()); setRecordError(""); setRecordSubmitError(null); setRecordUploadState("idle"); };
   const closeImport = () => {
     setLocalShowImport(false);
     onCloseImportModal?.();
@@ -718,13 +723,14 @@ export function FeedbackManagement({
   // Record Feedback form
   const emptyRecord = () => ({
     text: "", source: "Interview" as FeedbackSource, userSegment: "",
-    sourceReference: "", collectedDate: new Date().toLocaleDateString("vi-VN", { day: "numeric", month: "long", year: "numeric" }),
+    sourceDocumentId: "", collectedDate: new Date().toLocaleDateString("vi-VN", { day: "numeric", month: "long", year: "numeric" }),
     context: "", notes: "", metadata: { schema_version: 1 } as import("../../types/feedback").FeedbackSourceMetadata,
   });
   const [recordForm, setRecordForm] = useState(emptyRecord());
   const [recordError, setRecordError] = useState("");
   const [recordSubmitError, setRecordSubmitError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [recordUploadState, setRecordUploadState] = useState<SourceUploadState>("idle");
 
   const newCount = filtered.filter((f) => f.status === "New").length;
   const analyzedCount = filtered.filter((f) => f.status === "Analyzed").length;
@@ -745,7 +751,7 @@ export function FeedbackManagement({
 
   const handleRecord = async () => {
     if (!recordForm.text.trim()) { setRecordError("Feedback content is required"); return; }
-    if (recording) return;
+    if (recording || recordUploadState !== "idle") return;
     setRecording(true);
     setRecordSubmitError(null);
     try {
@@ -755,8 +761,8 @@ export function FeedbackManagement({
         user_segment: recordForm.userSegment.trim() || null,
         context: recordForm.context.trim() || null,
         notes: recordForm.notes.trim() || null,
-        ...(Object.entries(recordForm.metadata).some(([key, value]) => key !== "schema_version" && value != null && value !== "") || recordForm.sourceReference.trim()
-          ? { source_metadata: { ...recordForm.metadata, reference_code: recordForm.sourceReference.trim() || null } } : {}),
+        ...(sourceMetadataPayload(recordForm.metadata) ? { source_metadata: sourceMetadataPayload(recordForm.metadata) } : {}),
+        ...(recordForm.sourceDocumentId ? { source_document_id: recordForm.sourceDocumentId } : {}),
         feedback_date: parseFeedbackDate(recordForm.collectedDate),
       });
       closeRecord();
@@ -1048,8 +1054,8 @@ export function FeedbackManagement({
           onClose={() => setSelected(null)}
           onArchive={() => setArchiveTarget(selected)}
           onOpenImportBatch={openBatch}
-          onSave={async (text, category, isNoise, metadata) => {
-            const updated = await onSaveFeedback(selected.id, text, category, isNoise, metadata);
+          onSave={async (text, category, isNoise, metadata, sourceDocumentId) => {
+            const updated = await onSaveFeedback(selected.id, text, category, isNoise, metadata, sourceDocumentId);
             setSelected(updated);
           }}
           onAnalyze={() => requestAnalyzeSingle(selected)}
@@ -1075,7 +1081,7 @@ export function FeedbackManagement({
               </label>
               <textarea value={recordForm.text}
                 onChange={(e) => { setRecordForm(f => ({ ...f, text: e.target.value })); setRecordError(""); }}
-                rows={3} placeholder="Enter the user's feedback..."
+                rows={3} placeholder="Nhập nội dung phản hồi đã thu thập…"
                 className="w-full rounded-md border px-3 py-2 outline-none resize-none"
                 style={{ borderColor: recordError ? "#DC2626" : "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
               {recordError && <p style={{ fontSize: "11.5px", color: "#DC2626", marginTop: "3px" }}>{recordError}</p>}
@@ -1084,7 +1090,7 @@ export function FeedbackManagement({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>
-                  Source <span style={{ color: "#DC2626" }}>*</span>
+                  Kênh thu thập <span style={{ color: "#DC2626" }}>*</span>
                 </label>
                 <select value={recordForm.source}
                   onChange={(e) => setRecordForm(f => ({ ...f, source: e.target.value as FeedbackSource }))}
@@ -1094,7 +1100,7 @@ export function FeedbackManagement({
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>User Segment</label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Nhóm người dùng</label>
                 <select value={recordForm.userSegment}
                   onChange={(e) => setRecordForm(f => ({ ...f, userSegment: e.target.value }))}
                   className="w-full rounded-md border px-3 py-2 outline-none"
@@ -1109,17 +1115,10 @@ export function FeedbackManagement({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <SourceDocumentPicker key={project.id} projectId={project.id} value={recordForm.sourceDocumentId} onChange={id => setRecordForm(form => ({ ...form, sourceDocumentId: id }))} onUploadStateChange={setRecordUploadState} />
+            <div>
               <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Mã tham chiếu nguồn (không chứa dữ liệu cá nhân)</label>
-                <input type="text" value={recordForm.sourceReference}
-                  onChange={(e) => setRecordForm(f => ({ ...f, sourceReference: e.target.value }))}
-                  placeholder="e.g. Interview-21" maxLength={120}
-                  className="w-full rounded-md border px-3 py-2 outline-none"
-                  style={{ borderColor: "var(--border)", fontSize: "13px", background: "#F8FAFC" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Collection Date</label>
+                <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Ngày thu thập</label>
                 <input type="text" value={recordForm.collectedDate}
                   onChange={(e) => setRecordForm(f => ({ ...f, collectedDate: e.target.value }))}
                   className="w-full rounded-md border px-3 py-2 outline-none"
@@ -1130,7 +1129,7 @@ export function FeedbackManagement({
             <FeedbackSourceMetadataEditor showReference={false} value={recordForm.metadata} onChange={metadata => setRecordForm(form => ({ ...form, metadata }))} />
 
             <div>
-              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Context / Page</label>
+              <label style={{ fontSize: "12.5px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "5px" }}>Ngữ cảnh / màn hình</label>
               <input type="text" value={recordForm.context}
                 onChange={(e) => setRecordForm(f => ({ ...f, context: e.target.value }))}
                 placeholder="e.g. Admissions page"
@@ -1154,13 +1153,13 @@ export function FeedbackManagement({
           )}
           <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: "var(--border)" }}>
             <button onClick={closeRecord} className={feedbackAction}
-              style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>Cancel</button>
+              style={{ borderColor: "var(--border)", fontSize: "13px", color: "#374151" }}>Hủy</button>
             <button onClick={handleRecord}
-              disabled={recording}
+              disabled={recording || recordUploadState !== "idle"}
               className={feedbackPrimary}
               style={{ background: "var(--primary)", fontSize: "13px", fontWeight: 500, border: "1.5px solid #60A5FA" }}>
               {recording ? <Loader size={14} className="animate-spin" /> : <Plus size={14} />}
-              {recording ? "Recording..." : "Record Feedback"}
+              {recording ? "Đang ghi nhận…" : "Ghi nhận phản hồi"}
             </button>
           </div>
         </Modal>

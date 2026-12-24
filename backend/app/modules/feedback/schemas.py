@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from app.api.schemas import ListResponse
 from app.db.models.enums import FeedbackStatus
+from app.modules.documents.schemas import SourceDocumentResponse
 
 
 class FeedbackSourceMetadata(BaseModel):
@@ -45,6 +46,7 @@ class FeedbackCreate(BaseModel):
     content: str = Field(min_length=1, max_length=20_000)
     source: str | None = Field(default=None, max_length=255)
     source_metadata: FeedbackSourceMetadata | None = None
+    source_document_id: UUID | None = None
     user_segment: str | None = Field(default=None, max_length=255)
     context: str | None = None
     notes: str | None = None
@@ -66,6 +68,7 @@ class FeedbackUpdate(BaseModel):
     content: str | None = Field(default=None, min_length=1, max_length=20_000)
     source: str | None = Field(default=None, max_length=255)
     source_metadata: FeedbackSourceMetadata | None = None
+    source_document_id: UUID | None = None
     user_segment: str | None = Field(default=None, max_length=255)
     context: str | None = None
     notes: str | None = None
@@ -141,6 +144,8 @@ class FeedbackResponse(BaseModel):
     source_metadata: FeedbackSourceMetadata | None = None
     source_metadata_editable: bool | None = None
     source_metadata_edit_block_reason: str | None = None
+    source_document: SourceDocumentResponse | None = None
+    source_document_attachable: bool | None = None
     user_segment: str | None
     context: str | None
     notes: str | None

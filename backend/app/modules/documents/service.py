@@ -197,18 +197,75 @@ class DocumentService:
             )
         )
 
-    def feedback_citation(self, project_id, feedback_id):
-        anchor = self.session.scalar(
+    def feedback_anchor(self, project_id, feedback_id):
+        return self.session.scalar(
             select(SourceAnchor).where(
-                SourceAnchor.project_id == project_id,
-                SourceAnchor.feedback_id == feedback_id,
+                SourceAnchor.project_id == project_id, SourceAnchor.feedback_id == feedback_id
             )
         )
+
+    def feedback_document(self, project_id, feedback_id):
+        anchor = self.feedback_anchor(project_id, feedback_id)
+        if not anchor:
+            return None
+        return self.session.scalar(
+            select(SourceDocument).where(
+                SourceDocument.id == anchor.document_id,
+                SourceDocument.project_id == project_id,
+                SourceDocument.status == "AVAILABLE",
+            )
+        )
+
+    def attach_feedback(self, project_id, feedback, document_id, user_id):
+        """Caller holds Feedback + Project gates. Only the first binding is writable."""
+        self.gate(project_id, user_id, ProjectRole.EDITOR)
+        if feedback.project_id != project_id:
+            raise NotFoundError("Feedback does not belong to Project")
+        existing = self.feedback_anchor(project_id, feedback.id)
+        if existing:
+            if existing.document_id == document_id:
+                return
+            raise InvalidStateTransition(
+                "Saved source evidence cannot be replaced or removed",
+                {"reason": "source_document_immutable"},
+            )
+        if document_id is None:
+            return
+        if feedback.import_batch_id is not None or feedback.public_form_id is not None:
+            raise InvalidStateTransition(
+                "Existing import/public provenance cannot be reassigned",
+                {"reason": "source_origin_immutable"},
+            )
+        document = self.promote(project_id, document_id, user_id)
+        self.session.add(
+            SourceAnchor(
+                project_id=project_id,
+                document_id=document.id,
+                feedback_id=feedback.id,
+                page=None,
+                quote="",  # No extraction occurred; never pretend live text is a quote.
+                extraction_version="feedback_document_attachment_v1",
+                geometry={
+                    "trusted": False,
+                    "rects": [],
+                    "reason": "DOCUMENT_LEVEL_REFERENCE",
+                    "attachment_metadata": {"actor_user_id": str(user_id)},
+                },
+                created_at=datetime.now(UTC),
+            )
+        )
+        self.session.flush()
+
+    def feedback_citation(self, project_id, feedback_id):
+        anchor = self.feedback_anchor(project_id, feedback_id)
         if not anchor:
             return None
         document = self.session.get(SourceDocument, anchor.document_id)
         if document is None or document.status != "AVAILABLE":
             return None
+        attachment = anchor.extraction_version == "feedback_document_attachment_v1"
+        geometry = dict(anchor.geometry)
+        metadata = geometry.pop("attachment_metadata", {})
         return {
             "anchor_id": str(anchor.id),
             "document_id": str(document.id),
@@ -216,11 +273,13 @@ class DocumentService:
             "sha256": document.sha256,
             "mime_type": document.mime_type,
             "page": anchor.page,
-            "quote": anchor.quote,
-            "geometry": anchor.geometry,
+            "quote": None if attachment else anchor.quote,
+            "geometry": geometry,
             "extraction_version": anchor.extraction_version,
             "feedback_id": str(feedback_id),
-            "binding": "IMMUTABLE_IMPORT_ORIGINAL",
+            "binding": "DOCUMENT_LEVEL_REFERENCE" if attachment else "IMMUTABLE_IMPORT_ORIGINAL",
+            "attached_by_id": metadata.get("actor_user_id") if attachment else None,
+            "attached_at": anchor.created_at.isoformat() if attachment else None,
         }
 
     def citations(
